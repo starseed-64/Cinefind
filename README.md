@@ -62,13 +62,13 @@ Every recommendation is verified with a real IMDb ID (`tt...`) so your Nuvio scr
 <br />
 <br />
 
-### Nuvio Setup & Nvidia Shield Guide
+### Nuvio & Stremio Setup & Nvidia Shield Guide
 
 Copy your private HTTPS addon URL, rename your addon display name, toggle **RPDB Rating Posters**, run a live manifest verification check, or manage your **Encrypted AI Key Vault** right from the setup dashboard.
 
 <br />
 
-<img src="docs/screenshots/04-nuvio-setup.jpg" alt="Nuvio Setup screen with Cinephind logo badge, private addon URL, Nvidia Shield instructions, and Encrypted AI Key Vault" width="100%" />
+<img src="docs/screenshots/04-nuvio-setup.jpg" alt="Nuvio & Stremio Setup screen with Cinephind logo badge, private addon URL, Nvidia Shield instructions, and Encrypted AI Key Vault" width="100%" />
 
 <br />
 
@@ -143,7 +143,7 @@ You only need to install the Cinephind addon once:
 
 <br />
 
-1. Open **Cinephind** and go to the **Nuvio Setup** tab.
+1. Open **Cinephind** and go to the **Nuvio & Stremio Setup** tab.
 2. Copy your private **Addon Manifest URL** (looks like `https://cinephind-starseed64.vercel.app/addon/<token>/manifest.json`).
 3. On your **Nvidia Shield** (or any device), open **Nuvio Player** or **Stremio** *(tip: use the **Nvidia Shield TV** phone app to paste the URL quickly)*.
 4. In Nuvio, go to **Settings → Addons → Add Addon** and paste the URL (in Stremio, paste it into the Addons search bar) and confirm installation.
@@ -180,7 +180,7 @@ To unlock **Guided AI Discovery Q&A** and deep LLM curation:
 
 <br />
 
-1. Click **Connect AI** in the top navigation bar (or **Connect AI API** on the **Nuvio Setup** tab).
+1. Click **Connect AI** in the top navigation bar (or **Connect AI API** on the **Nuvio & Stremio Setup** tab).
 2. Pick any provider (**Google Gemini**, **Anthropic Claude**, **OpenAI**, **OpenRouter**, **Groq**, **xAI (Grok)**, **DeepSeek**, **Mistral**, **Perplexity**, **Together AI**, **Fireworks AI**, **Ollama / Local**, or **Any Custom API** with selectable protocol & base URL).
 3. Choose a preset model or enter any **Custom Model ID**, paste your API key, and set an **Owner PIN**.
 4. Cinephind verifies your key, encrypts it with **AES-256-GCM** using `APP_DB_SECRET`, and stores only the ciphertext in Supabase — visitors cannot read your keys, unlock your vault, or spend your quota without your PIN.

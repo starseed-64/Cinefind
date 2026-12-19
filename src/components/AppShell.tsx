@@ -672,7 +672,7 @@ export function AppShell({
                 className={`nav-tab ${activeTab === "setup" ? "active" : ""}`}
                 onClick={() => setActiveTab("setup")}
               >
-                <Settings2 size={14} /> Nuvio Setup
+                <Settings2 size={14} /> Nuvio &amp; Stremio Setup
               </button>
             </nav>
 
