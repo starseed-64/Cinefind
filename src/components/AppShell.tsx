@@ -783,11 +783,21 @@ export function AppShell({
             ) : null}
 
             {sourceInfo?.warning ? (
-              <div className="notice-banner notice-warning">
+              <div className="notice-banner notice-info">
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+                  <Sparkles size={15} color="#e5a93b" style={{ flexShrink: 0 }} />
                   <span>{sourceInfo.warning}</span>
                 </div>
+                {sourceInfo.warning.includes("Vercel AI Gateway") ? (
+                  <a
+                    href="https://vercel.com/starseed64/~/ai-gateway"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Activate AI Credits
+                  </a>
+                ) : null}
               </div>
             ) : null}
 

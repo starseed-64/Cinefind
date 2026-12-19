@@ -14,6 +14,8 @@ interface TmdbRawMovieResult {
   overview?: string;
   vote_average?: number;
   vote_count?: number;
+  genre_ids?: number[];
+  job?: string;
 }
 
 interface TmdbMovieDetailsResponse {
@@ -31,7 +33,7 @@ interface TmdbMovieDetailsResponse {
   external_ids?: { imdb_id?: string | null };
   credits?: {
     cast?: Array<{ name: string; character?: string; order?: number }>;
-    crew?: Array<{ name: string; job?: string }>;
+    crew?: Array<{ id: number; name: string; job?: string }>;
   };
   keywords?: {
     keywords?: Array<{ id: number; name: string }>;
@@ -44,6 +46,19 @@ interface TmdbMovieDetailsResponse {
   };
 }
 
+export type FallbackSource = "rec" | "similar" | "director" | "keyword" | "genre";
+
+export interface SmartFallbackCandidate {
+  tmdbId: number;
+  title: string;
+  sources: FallbackSource[];
+  sharedGenreIds: number[];
+  score: number;
+  voteAverage: number;
+  voteCount: number;
+  releaseYear: number;
+}
+
 export interface TmdbMovieFullDetails {
   tmdbId: number;
   imdbId: string | null;
@@ -53,12 +68,16 @@ export interface TmdbMovieFullDetails {
   backdropUrl: string | null;
   overview: string;
   genres: string[];
+  genreIds: number[];
   runtimeMinutes: number | null;
   tmdbRating: number | null;
   directors: string[];
+  directorIds: number[];
   cast: string[];
   keywords: string[];
-  fallbackRecommendations: TmdbRawMovieResult[];
+  keywordIds: number[];
+  rawRecommendations: TmdbRawMovieResult[];
+  rawSimilar: TmdbRawMovieResult[];
 }
 
 function getHeaders(): HeadersInit {
@@ -157,28 +176,21 @@ export async function getMovieFullDetails(
 
   const d = (await res.json()) as TmdbMovieDetailsResponse;
   const imdbId = d.external_ids?.imdb_id ?? d.imdb_id ?? null;
-  const directors = (d.credits?.crew ?? [])
+  const directorEntries = (d.credits?.crew ?? [])
     .filter((c) => c.job === "Director")
-    .map((c) => c.name)
     .slice(0, 3);
+  const directors = directorEntries.map((c) => c.name);
+  const directorIds = directorEntries.map((c) => c.id);
   const cast = (d.credits?.cast ?? [])
     .sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
     .map((c) => c.name)
     .slice(0, 6);
-  const keywords = (d.keywords?.keywords ?? []).map((k) => k.name).slice(0, 12);
-
-  // Deduplicate recommendations + similar for fallback usage
-  const seenFallback = new Set<number>([d.id]);
-  const fallbackRecommendations: TmdbRawMovieResult[] = [];
-  for (const candidate of [
-    ...(d.recommendations?.results ?? []),
-    ...(d.similar?.results ?? []),
-  ]) {
-    if (!candidate.id || seenFallback.has(candidate.id)) continue;
-    if (!candidate.poster_path) continue;
-    seenFallback.add(candidate.id);
-    fallbackRecommendations.push(candidate);
-  }
+  const keywordEntries = (d.keywords?.keywords ?? []).slice(0, 12);
+  const keywords = keywordEntries.map((k) => k.name);
+  const keywordIds = keywordEntries.map((k) => k.id);
+  const genreEntries = d.genres ?? [];
+  const genres = genreEntries.map((g) => g.name);
+  const genreIds = genreEntries.map((g) => g.id);
 
   return {
     tmdbId: d.id,
@@ -188,7 +200,8 @@ export async function getMovieFullDetails(
     posterUrl: buildPosterUrl(d.poster_path),
     backdropUrl: buildBackdropUrl(d.backdrop_path),
     overview: d.overview ?? "",
-    genres: (d.genres ?? []).map((g) => g.name),
+    genres,
+    genreIds,
     runtimeMinutes:
       typeof d.runtime === "number" && d.runtime > 0 ? d.runtime : null,
     tmdbRating:
@@ -196,10 +209,216 @@ export async function getMovieFullDetails(
         ? Number(d.vote_average.toFixed(1))
         : null,
     directors,
+    directorIds,
     cast,
     keywords,
-    fallbackRecommendations,
+    keywordIds,
+    rawRecommendations: d.recommendations?.results ?? [],
+    rawSimilar: d.similar?.results ?? [],
   };
+}
+
+async function fetchDirectorMovies(directorId: number): Promise<TmdbRawMovieResult[]> {
+  try {
+    const res = await fetch(
+      `${TMDB_BASE}/person/${directorId}/movie_credits?language=en-US`,
+      {
+        headers: getHeaders(),
+        signal: AbortSignal.timeout(5000),
+        next: { revalidate: 3600 },
+      }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as { crew?: TmdbRawMovieResult[] };
+    return (data.crew ?? [])
+      .filter((c) => c.job === "Director" && Boolean(c.poster_path))
+      .sort(
+        (a, b) =>
+          (b.vote_average ?? 0) * Math.log10((b.vote_count ?? 0) + 1) -
+          (a.vote_average ?? 0) * Math.log10((a.vote_count ?? 0) + 1)
+      )
+      .slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
+async function fetchDiscoverMovies(
+  params: Record<string, string>
+): Promise<TmdbRawMovieResult[]> {
+  try {
+    const url = new URL(`${TMDB_BASE}/discover/movie`);
+    url.searchParams.set("include_adult", "false");
+    url.searchParams.set("language", "en-US");
+    url.searchParams.set("page", "1");
+    for (const [k, v] of Object.entries(params)) {
+      url.searchParams.set(k, v);
+    }
+    const res = await fetch(url.toString(), {
+      headers: getHeaders(),
+      signal: AbortSignal.timeout(5000),
+      next: { revalidate: 3600 },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { results?: TmdbRawMovieResult[] };
+    return data.results ?? [];
+  } catch {
+    return [];
+  }
+}
+
+export async function getSmartFallbackCandidates(
+  details: TmdbMovieFullDetails,
+  excludeTmdbIds: Set<number>,
+  targetAsk: number,
+  vibePrompt?: string
+): Promise<SmartFallbackCandidate[]> {
+  const topGenreIds = details.genreIds.slice(0, 2);
+  const topKeywordIds = details.keywordIds.slice(0, 6);
+  const primaryDirectorId = details.directorIds[0];
+
+  const [directorResults, keywordResults, genreResults] = await Promise.all([
+    primaryDirectorId ? fetchDirectorMovies(primaryDirectorId) : Promise.resolve([]),
+    topKeywordIds.length > 0 && details.genreIds.length > 0
+      ? fetchDiscoverMovies({
+          with_genres: details.genreIds.slice(0, 1).join(","),
+          with_keywords: topKeywordIds.join("|"),
+          "vote_average.gte": "6.8",
+          "vote_count.gte": "300",
+          sort_by: "vote_average.desc",
+        })
+      : Promise.resolve([]),
+    topGenreIds.length > 0
+      ? fetchDiscoverMovies({
+          with_genres: topGenreIds.join(","),
+          "vote_average.gte": "7.2",
+          "vote_count.gte": "600",
+          sort_by: "popularity.desc",
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const pool = new Map<
+    number,
+    { raw: TmdbRawMovieResult; sources: Set<FallbackSource> }
+  >();
+
+  function addToPool(items: TmdbRawMovieResult[], source: FallbackSource) {
+    for (const item of items) {
+      if (!item.id || excludeTmdbIds.has(item.id)) continue;
+      if (!item.poster_path) continue;
+      const existing = pool.get(item.id);
+      if (existing) {
+        existing.sources.add(source);
+        if (!existing.raw.genre_ids?.length && item.genre_ids?.length) {
+          existing.raw = item;
+        }
+      } else {
+        pool.set(item.id, { raw: item, sources: new Set([source]) });
+      }
+    }
+  }
+
+  addToPool(details.rawRecommendations, "rec");
+  addToPool(details.rawSimilar, "similar");
+  addToPool(directorResults, "director");
+  addToPool(keywordResults, "keyword");
+  addToPool(genreResults, "genre");
+
+  const seedGenreSet = new Set(details.genreIds);
+  const vibeLower = (vibePrompt ?? "").toLowerCase();
+  const wantsHiddenGems =
+    vibeLower.includes("hidden") ||
+    vibeLower.includes("underrated") ||
+    vibeLower.includes("lesser") ||
+    vibeLower.includes("obscure");
+
+  const decadeMatch = vibeLower.match(/\b(19\d0|20\d0)s?\b/);
+  const shortDecadeMatch = !decadeMatch ? vibeLower.match(/\b([789]0)s\b/) : null;
+  let wantedDecadeStart: number | null = null;
+  if (decadeMatch) {
+    const yr = Number(decadeMatch[1]);
+    wantedDecadeStart = Math.floor(yr / 10) * 10;
+  } else if (shortDecadeMatch) {
+    wantedDecadeStart = 1900 + Number(shortDecadeMatch[1]);
+  }
+
+  const sourceWeights: Record<FallbackSource, number> = {
+    rec: 26,
+    keyword: 24,
+    director: 22,
+    similar: 14,
+    genre: 12,
+  };
+
+  function scoreEntries(strictQuality: boolean): SmartFallbackCandidate[] {
+    const scored: SmartFallbackCandidate[] = [];
+    for (const [id, entry] of pool.entries()) {
+      const m = entry.raw;
+      const voteCount = m.vote_count ?? 0;
+      const voteAverage = m.vote_average ?? 0;
+      const releaseYear = Number(extractYear(m.release_date)) || 0;
+
+      if (strictQuality && (voteCount < 120 || voteAverage < 6.3)) continue;
+
+      const sources = Array.from(entry.sources);
+      let score = 0;
+      for (const s of sources) score += sourceWeights[s];
+      if (sources.length > 1) score += (sources.length - 1) * 16;
+
+      const candidateGenres = m.genre_ids ?? [];
+      const sharedGenreIds = candidateGenres.filter((g) => seedGenreSet.has(g));
+      const unionSize = new Set([...details.genreIds, ...candidateGenres]).size || 1;
+      score += (sharedGenreIds.length / unionSize) * 22;
+
+      score += (voteAverage - 6.5) * 14;
+      score += Math.min(Math.log10(voteCount + 1) * 4, 16);
+
+      if (wantsHiddenGems && voteCount >= 120 && voteCount <= 2800 && voteAverage >= 7.0) {
+        score += 18;
+      }
+      if (
+        wantedDecadeStart !== null &&
+        releaseYear >= wantedDecadeStart &&
+        releaseYear < wantedDecadeStart + 10
+      ) {
+        score += 18;
+      }
+
+      scored.push({
+        tmdbId: id,
+        title: m.title ?? "Untitled",
+        sources,
+        sharedGenreIds,
+        score,
+        voteAverage,
+        voteCount,
+        releaseYear,
+      });
+    }
+    return scored.sort((a, b) => b.score - a.score);
+  }
+
+  let ranked = scoreEntries(true);
+  if (ranked.length < Math.min(targetAsk, 8)) {
+    ranked = scoreEntries(false);
+  }
+
+  // Cap director-only picks at 3 so the list stays diverse
+  const picked: SmartFallbackCandidate[] = [];
+  let directorOnlyCount = 0;
+  for (const item of ranked) {
+    const isDirectorOnly =
+      item.sources.length === 1 && item.sources[0] === "director";
+    if (isDirectorOnly) {
+      if (directorOnlyCount >= 3) continue;
+      directorOnlyCount++;
+    }
+    picked.push(item);
+    if (picked.length >= targetAsk) break;
+  }
+
+  return picked;
 }
 
 export async function getBasicMovieWithImdbId(tmdbId: number): Promise<{

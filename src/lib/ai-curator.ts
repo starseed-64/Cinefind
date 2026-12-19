@@ -3,7 +3,9 @@ import { z } from "zod";
 import {
   getBasicMovieWithImdbId,
   getMovieFullDetails,
+  getSmartFallbackCandidates,
   resolveCandidateMovie,
+  type FallbackSource,
 } from "./tmdb";
 import { enrichMoviesWithRatings } from "./ratings";
 import type { CuratedMovie, RecommendResponse } from "./types";
@@ -16,10 +18,7 @@ const CuratorResponseSchema = z.object({
     .array(
       z.object({
         title: z.string().describe("Exact theatrical release title of the film."),
-        year: z
-          .number()
-          .int()
-          .describe("4-digit theatrical release year."),
+        year: z.number().int().describe("4-digit theatrical release year."),
         matchTag: z
           .string()
           .describe(
@@ -41,6 +40,47 @@ export interface CurateOptions {
   count?: number;
   excludeTmdbIds?: number[];
   excludeTitles?: string[];
+}
+
+function buildSmartMetadata(
+  sources: FallbackSource[],
+  sharedGenreNames: string[],
+  seedTitle: string,
+  directorName?: string
+): { matchTag: string; curatorReason: string } {
+  const hasDirector = sources.includes("director") && Boolean(directorName);
+  const hasKeyword = sources.includes("keyword");
+  const hasRec = sources.includes("rec");
+  const genreLabel = sharedGenreNames.slice(0, 2).join(" & ");
+
+  if (hasDirector && directorName) {
+    return {
+      matchTag: "Same Director",
+      curatorReason: `Directed by ${directorName} — carries over ${seedTitle}'s filmmaking craft and tension.`,
+    };
+  }
+  if (hasRec && hasKeyword && genreLabel) {
+    return {
+      matchTag: `${sharedGenreNames[0]} Match`,
+      curatorReason: `Strong overlap with ${seedTitle}'s core themes, ${genreLabel.toLowerCase()} tone, and audience acclaim.`,
+    };
+  }
+  if (hasKeyword && genreLabel) {
+    return {
+      matchTag: "Thematic Match",
+      curatorReason: `Shares ${seedTitle}'s key plot motifs and ${genreLabel.toLowerCase()} atmosphere.`,
+    };
+  }
+  if (hasRec && genreLabel) {
+    return {
+      matchTag: "Fan Favorite Match",
+      curatorReason: `Frequently paired with ${seedTitle} by viewers who loved its ${genreLabel.toLowerCase()} style.`,
+    };
+  }
+  return {
+    matchTag: sharedGenreNames[0] ? `${sharedGenreNames[0]} Pick` : "Acclaimed Pick",
+    curatorReason: `Highly rated ${genreLabel ? `${genreLabel.toLowerCase()} ` : ""}companion pick echoing ${seedTitle}'s mood.`,
+  };
 }
 
 export async function curateSimilarMovies(
@@ -169,26 +209,37 @@ export async function curateSimilarMovies(
   } catch (err) {
     source = "tmdb-fallback";
     usedModel = null;
-    warning =
-      err instanceof Error
-        ? `AI curator unavailable (${err.message.slice(0, 120)}). Showing verified TMDB recommendations instead.`
-        : "AI curator unavailable. Showing verified TMDB recommendations instead.";
+    const rawMsg = err instanceof Error ? err.message : "";
+    const needsGatewayCredit =
+      /credit card|ai gateway credit|insufficient credits|gateway/i.test(rawMsg);
+
+    warning = needsGatewayCredit
+      ? "Using Cinephind Smart Engine (TMDB signals + critic scores). Activate free credits in Vercel AI Gateway to unlock AI mood & theme curation."
+      : rawMsg
+        ? `Using Cinephind Smart Engine (AI curator unavailable: ${rawMsg.slice(0, 100)}).`
+        : "Using Cinephind Smart Engine (TMDB signals + critic scores).";
+
+    const smartCandidates = await getSmartFallbackCandidates(
+      seedDetails,
+      excludeTmdbSet,
+      candidateAsk,
+      opts.vibePrompt
+    );
+
+    const resolvedFallback = await Promise.allSettled(
+      smartCandidates.map((c) => getBasicMovieWithImdbId(c.tmdbId))
+    );
 
     const seenTmdb = new Set<number>(excludeTmdbSet);
     const seenImdb = new Set<string>(
       seedDetails.imdbId ? [seedDetails.imdbId] : []
     );
-
-    const fallbackPool = seedDetails.fallbackRecommendations
-      .filter((m) => !seenTmdb.has(m.id))
-      .slice(0, candidateAsk);
-
-    const resolvedFallback = await Promise.allSettled(
-      fallbackPool.map((m) => getBasicMovieWithImdbId(m.id))
-    );
+    const seedGenreNameSet = new Set(seedDetails.genres);
 
     curatedMovies = [];
-    for (const settled of resolvedFallback) {
+    for (let i = 0; i < smartCandidates.length; i++) {
+      const candidate = smartCandidates[i];
+      const settled = resolvedFallback[i];
       if (settled.status !== "fulfilled" || !settled.value) continue;
       const resolved = settled.value;
       if (seenTmdb.has(resolved.tmdbId) || seenImdb.has(resolved.imdbId)) {
@@ -197,13 +248,23 @@ export async function curateSimilarMovies(
       seenTmdb.add(resolved.tmdbId);
       seenImdb.add(resolved.imdbId);
 
+      const sharedGenreNames = resolved.genres.filter((g) =>
+        seedGenreNameSet.has(g)
+      );
+      const { matchTag, curatorReason } = buildSmartMetadata(
+        candidate.sources,
+        sharedGenreNames,
+        seedDetails.title,
+        seedDetails.directors[0]
+      );
+
       curatedMovies.push({
         ...resolved,
         imdbRating: null,
         rtScore: null,
         metacriticScore: null,
-        curatorReason: `Recommended alongside ${seedDetails.title} based on shared themes and audience overlap.`,
-        matchTag: resolved.genres[0] ? `${resolved.genres[0]} Match` : "Similar Pick",
+        curatorReason,
+        matchTag,
         isSeed: false,
       });
 
