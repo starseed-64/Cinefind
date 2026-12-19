@@ -2060,6 +2060,41 @@ img {
   gap: 8px;
 }
 
+.era-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.year-range-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.year-range-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 140px;
+}
+
+.era-select {
+  min-width: 138px;
+}
+
+.year-range-compact {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.year-range-compact .text-input {
+  width: 82px;
+  padding-inline: 10px;
+}
+
 .interview-opt-btn {
   display: flex;
   flex-direction: column;

@@ -2,6 +2,13 @@
 
 import { useState } from "react";
 import { Check, Loader2, MessageSquarePlus, Sparkles, X } from "lucide-react";
+import {
+  ERA_PRESETS,
+  MAX_ALLOWED_YEAR,
+  MIN_ALLOWED_YEAR,
+  formatYearBoundsLabel,
+  matchEraPresetId,
+} from "@/lib/year-bounds";
 import type {
   InterviewQAEntry,
   InterviewQuestion,
@@ -14,6 +21,9 @@ interface GuidedInterviewPanelProps {
   priorQA: InterviewQAEntry[];
   count: 8 | 12 | 16;
   onCountChange: (count: 8 | 12 | 16) => void;
+  minReleaseYear: number | null;
+  maxReleaseYear: number | null;
+  onYearBoundsChange: (min: number | null, max: number | null) => void;
   loadingFollowUp: boolean;
   curating: boolean;
   onAskFollowUp: (currentAnswers: InterviewQAEntry[]) => void;
@@ -27,6 +37,9 @@ export function GuidedInterviewPanel({
   priorQA,
   count,
   onCountChange,
+  minReleaseYear,
+  maxReleaseYear,
+  onYearBoundsChange,
   loadingFollowUp,
   curating,
   onAskFollowUp,
@@ -39,21 +52,29 @@ export function GuidedInterviewPanel({
   function toggleOption(q: InterviewQuestion, label: string) {
     setSelections((prev) => {
       const current = prev[q.id] ?? [];
-      if (q.allowMultiple) {
-        const exists = current.includes(label);
-        return {
-          ...prev,
-          [q.id]: exists
-            ? current.filter((item) => item !== label)
-            : [...current, label],
-        };
-      }
+      const exists = current.includes(label);
       return {
         ...prev,
-        [q.id]: current.includes(label) ? [] : [label],
+        [q.id]: exists
+          ? current.filter((item) => item !== label)
+          : [...current, label],
       };
     });
   }
+
+  function parseYearInput(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    if (!Number.isFinite(num)) return null;
+    return Math.trunc(num);
+  }
+
+  const activeEraPresetId = matchEraPresetId(minReleaseYear, maxReleaseYear);
+  const yearBoundsLabel = formatYearBoundsLabel({
+    minReleaseYear,
+    maxReleaseYear,
+  });
 
   function buildCurrentEntries(): InterviewQAEntry[] {
     return interview.questions.map((q) => ({
@@ -90,10 +111,13 @@ export function GuidedInterviewPanel({
         </button>
       </div>
 
-      {priorQA.length > 0 ? (
+      {priorQA.length > 0 || yearBoundsLabel ? (
         <div className="prior-qa-bar">
           <span className="control-label">Locked-in preferences from earlier:</span>
           <div className="prior-qa-chips">
+            {yearBoundsLabel ? (
+              <span className="status-pill live">Era: {yearBoundsLabel}</span>
+            ) : null}
             {priorQA.flatMap((entry, i) => [
               ...entry.selectedOptions.map((opt, j) => (
                 <span key={`p-${i}-${j}`} className="status-pill synced">
@@ -113,17 +137,84 @@ export function GuidedInterviewPanel({
       ) : null}
 
       <div className="interview-questions">
+        {interview.round === 1 ? (
+          <div className="interview-q-card">
+            <div className="interview-q-head">
+              <span className="step-num">1</span>
+              <div>
+                <div className="interview-q-text">How old can the movies be?</div>
+                <div className="interview-q-helper">
+                  Hard release-year boundary — skip older decades like the 50s or 60s
+                  {yearBoundsLabel ? ` · Active: ${yearBoundsLabel}` : " · Any era"}
+                </div>
+              </div>
+            </div>
+
+            <div className="era-presets-grid">
+              {ERA_PRESETS.map((preset) => {
+                const active = activeEraPresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`interview-opt-btn ${active ? "selected" : ""}`}
+                    onClick={() => onYearBoundsChange(preset.min, preset.max)}
+                  >
+                    <div className="interview-opt-top">
+                      <span className="interview-opt-label">{preset.label}</span>
+                      {active ? <Check size={14} color="#e5a93b" /> : null}
+                    </div>
+                    <span className="interview-opt-desc">{preset.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="year-range-inputs">
+              <label className="year-range-field">
+                <span className="control-label">From year</span>
+                <input
+                  type="number"
+                  className="text-input"
+                  min={MIN_ALLOWED_YEAR}
+                  max={MAX_ALLOWED_YEAR}
+                  value={minReleaseYear ?? ""}
+                  onChange={(e) =>
+                    onYearBoundsChange(parseYearInput(e.target.value), maxReleaseYear)
+                  }
+                  placeholder="e.g. 1990"
+                />
+              </label>
+              <label className="year-range-field">
+                <span className="control-label">To year</span>
+                <input
+                  type="number"
+                  className="text-input"
+                  min={MIN_ALLOWED_YEAR}
+                  max={MAX_ALLOWED_YEAR}
+                  value={maxReleaseYear ?? ""}
+                  onChange={(e) =>
+                    onYearBoundsChange(minReleaseYear, parseYearInput(e.target.value))
+                  }
+                  placeholder="Any (latest)"
+                />
+              </label>
+            </div>
+          </div>
+        ) : null}
+
         {interview.questions.map((q, qIdx) => {
           const picked = selections[q.id] ?? [];
+          const displayNum = interview.round === 1 ? qIdx + 2 : qIdx + 1;
           return (
             <div key={q.id} className="interview-q-card">
               <div className="interview-q-head">
-                <span className="step-num">{qIdx + 1}</span>
+                <span className="step-num">{displayNum}</span>
                 <div>
                   <div className="interview-q-text">{q.question}</div>
                   <div className="interview-q-helper">
-                    {q.helperText} ·{" "}
-                    {q.allowMultiple ? "Pick one or more" : "Pick one"}
+                    {q.helperText} · Pick one or more
+                    {picked.length > 0 ? ` (${picked.length} selected)` : ""}
                   </div>
                 </div>
               </div>

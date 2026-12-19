@@ -10,6 +10,11 @@ import {
 } from "./tmdb";
 import { enrichMoviesWithRatings } from "./ratings";
 import { resolveConfiguredAiModel, sanitizeAiError } from "./ai-vault";
+import {
+  formatYearBoundsLabel,
+  isYearWithinBounds,
+  normalizeYearBounds,
+} from "./year-bounds";
 import type {
   CuratedMovie,
   InterviewQAEntry,
@@ -35,7 +40,7 @@ const InterviewSchema = z.object({
           .describe("Short 5-10 word hint explaining why this matters."),
         allowMultiple: z
           .boolean()
-          .describe("True if picking 1-3 tags makes sense, false for either/or."),
+          .describe("Always true so users can pick one or more matching options."),
         options: z
           .array(
             z.object({
@@ -85,6 +90,8 @@ export interface CurateOptions {
   refineInstruction?: string;
   currentKeptMovies?: Array<{ title: string; year: string }>;
   count?: number;
+  minReleaseYear?: number | null;
+  maxReleaseYear?: number | null;
   excludeTmdbIds?: number[];
   excludeTitles?: string[];
 }
@@ -181,6 +188,8 @@ export async function generateDiscoveryInterview(opts: {
   seedTmdbId: number;
   priorQA?: InterviewQAEntry[];
   round?: number;
+  minReleaseYear?: number | null;
+  maxReleaseYear?: number | null;
 }): Promise<InterviewResponse> {
   const aiHandle = await resolveConfiguredAiModel();
   if (aiHandle.state === "locked") {
@@ -208,22 +217,25 @@ export async function generateDiscoveryInterview(opts: {
   const round = opts.round && opts.round >= 2 ? opts.round : 1;
   const seedContext = formatSeedContext(seedDetails);
   const priorText = formatQaHistory(opts.priorQA);
+  const yearBoundsLabel = formatYearBoundsLabel(opts);
 
   const prompt =
     round === 1
       ? `${seedContext}
+${yearBoundsLabel ? `\nRelease-year boundary already selected by the user: ${yearBoundsLabel}.` : ""}
 
-Ask 3 crisp, insightful questions to nail down exactly what kind of movies the user wants next based on "${seedDetails.title}".
-- Question 1 should isolate WHICH core appeal of "${seedDetails.title}" they loved most (plot engine, setting, tension style, characters, real-life stakes, etc.).
-- Question 2 should explore WHICH adjacent sub-genre or direction they want to lean toward (for example: courtroom/legal thriller, political/bureaucratic suspense, true-story investigation, covert heist/operation, paranoid conspiracy, etc., adapted naturally to "${seedDetails.title}").
-- Question 3 should nail down tone, pacing, or era (gritty realism vs. slick momentum, classic vs. modern, hidden gems vs. acclaimed essentials).
-Keep options super clear, distinct, and fun to click.`
+Ask 3 crisp, insightful multi-select questions to nail down exactly what kind of movies the user wants next based on "${seedDetails.title}".
+- Question 1 should isolate WHICH core appeal(s) of "${seedDetails.title}" they loved most (plot engine, setting, tension style, characters, real-life stakes, etc.).
+- Question 2 should explore WHICH adjacent sub-genre(s) or direction(s) they want to lean toward (for example: courtroom/legal thriller, political/bureaucratic suspense, true-story investigation, covert heist/operation, paranoid conspiracy, etc., adapted naturally to "${seedDetails.title}").
+- Question 3 should nail down tone, pacing, or discovery level (gritty realism vs. slick momentum, hidden gems vs. acclaimed essentials, emotional weight). Do NOT ask about release year/era since the UI already shows a dedicated release-year boundary picker.
+Design every question so picking multiple options makes complete sense (set allowMultiple: true on every question). Keep options super clear, distinct, and fun to click.`
       : `${seedContext}
+${yearBoundsLabel ? `\nRelease-year boundary selected by the user: ${yearBoundsLabel}.` : ""}
 
-Previous user answers from Round 1:
+Previous user answers from earlier rounds:
 ${priorText}
 
-The user clicked "Ask Follow-Up Questions" to narrow their taste even further. Ask 2 sharper, non-redundant follow-up questions that build directly on their answers above (for example, narrowing down the exact style of tension, stakes, realism, or moral ambiguity they want) so your final movie picks are uncanny.`;
+The user clicked "Ask Follow-Up Questions" to narrow their taste even further. Ask 2 sharper, non-redundant multi-select follow-up questions that build directly on their answers above (for example, narrowing down the exact style of tension, stakes, realism, or moral ambiguity they want) so your final movie picks are uncanny. Design every question so picking multiple options makes complete sense (set allowMultiple: true on every question).`;
 
   try {
     const output = await generateStructuredWithFallback({
@@ -260,7 +272,7 @@ The user clicked "Ask Follow-Up Questions" to narrow their taste even further. A
     return {
       round,
       introMessage: output.introMessage,
-      questions: output.questions,
+      questions: output.questions.map((q) => ({ ...q, allowMultiple: true })),
       provider,
       model: modelId,
     };
@@ -324,7 +336,10 @@ export async function curateSimilarMovies(
   opts: CurateOptions
 ): Promise<RecommendResponse> {
   const targetCount = Math.min(Math.max(opts.count ?? 12, 4), 20);
-  const candidateAsk = targetCount + 5;
+  const { minYear, maxYear } = normalizeYearBounds(opts);
+  const yearBounds = { minReleaseYear: minYear, maxReleaseYear: maxYear };
+  const yearBoundsLabel = formatYearBoundsLabel(yearBounds);
+  const candidateAsk = yearBoundsLabel ? targetCount + 10 : targetCount + 5;
   const excludeTmdbSet = new Set<number>([
     opts.seedTmdbId,
     ...(opts.excludeTmdbIds ?? []),
@@ -387,6 +402,9 @@ export async function curateSimilarMovies(
 
     const contextLines = [
       formatSeedContext(seedDetails),
+      yearBoundsLabel
+        ? `\nSTRICT RELEASE YEAR BOUNDARY: Every recommended movie MUST be released ${yearBoundsLabel}. Do NOT include any film released outside this range.`
+        : null,
       qaText ? `\nUser's guided discovery answers:\n${qaText}` : null,
       opts.vibePrompt?.trim()
         ? `\nUser's extra direction / vibe: "${opts.vibePrompt.trim()}"`
@@ -409,8 +427,13 @@ export async function curateSimilarMovies(
         "You are an expert cinema curator creating hyper-targeted movie recommendation lists for a film lover.",
         "Honor the user's guided discovery answers and refinement notes above everything else—if they leaned toward courtroom thrillers, espionage, slow-burn procedurals, or a specific mood from the reference film, weight your picks strongly in that exact direction while preserving what made the reference film great.",
         "Only recommend real, released feature films (no TV series, no shorts, no unreleased movies).",
+        yearBoundsLabel
+          ? `Strictly obey the release-year boundary (${yearBoundsLabel}); never recommend films older or newer than allowed.`
+          : null,
         "Keep each curator reason to ONE vivid, spoiler-free sentence linking it to both the reference film and the user's preferences.",
-      ].join(" "),
+      ]
+        .filter(Boolean)
+        .join(" "),
       prompt: `${contextLines}\n\nRecommend exactly ${candidateAsk} distinct feature films ordered from strongest match to most adventurous pick. Also propose a crisp, evocative list title (3-6 words) reflecting their chosen angle.`,
       jsonShapeHint: JSON.stringify({
         suggestedListTitle: "Evocative 3-6 Word List Title",
@@ -446,6 +469,9 @@ export async function curateSimilarMovies(
 
       const resolved = settled.value;
       if (seenTmdb.has(resolved.tmdbId) || seenImdb.has(resolved.imdbId)) {
+        continue;
+      }
+      if (!isYearWithinBounds(resolved.releaseYear, yearBounds)) {
         continue;
       }
 
@@ -506,7 +532,8 @@ export async function curateSimilarMovies(
         ]),
       ]
         .filter(Boolean)
-        .join(" ")
+        .join(" "),
+      yearBounds
     );
 
     const resolvedFallback = await Promise.allSettled(
@@ -526,6 +553,9 @@ export async function curateSimilarMovies(
       if (settled.status !== "fulfilled" || !settled.value) continue;
       const resolved = settled.value;
       if (seenTmdb.has(resolved.tmdbId) || seenImdb.has(resolved.imdbId)) {
+        continue;
+      }
+      if (!isYearWithinBounds(resolved.releaseYear, yearBounds)) {
         continue;
       }
       seenTmdb.add(resolved.tmdbId);

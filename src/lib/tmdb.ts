@@ -1,4 +1,9 @@
 import type { TmdbSearchMovie } from "./types";
+import {
+  isYearWithinBounds,
+  normalizeYearBounds,
+  type ReleaseYearBounds,
+} from "./year-bounds";
 
 const TMDB_BASE = "https://api.themoviedb.org/3";
 const TMDB_POSTER_BASE = "https://image.tmdb.org/t/p/w500";
@@ -271,11 +276,20 @@ export async function getSmartFallbackCandidates(
   details: TmdbMovieFullDetails,
   excludeTmdbIds: Set<number>,
   targetAsk: number,
-  vibePrompt?: string
+  vibePrompt?: string,
+  yearBounds?: ReleaseYearBounds
 ): Promise<SmartFallbackCandidate[]> {
   const topGenreIds = details.genreIds.slice(0, 2);
   const topKeywordIds = details.keywordIds.slice(0, 6);
   const primaryDirectorId = details.directorIds[0];
+  const { minYear, maxYear } = normalizeYearBounds(yearBounds);
+  const dateFilterParams: Record<string, string> = {};
+  if (minYear !== null) {
+    dateFilterParams["primary_release_date.gte"] = `${minYear}-01-01`;
+  }
+  if (maxYear !== null) {
+    dateFilterParams["primary_release_date.lte"] = `${maxYear}-12-31`;
+  }
 
   const [directorResults, keywordResults, genreResults] = await Promise.all([
     primaryDirectorId ? fetchDirectorMovies(primaryDirectorId) : Promise.resolve([]),
@@ -286,6 +300,7 @@ export async function getSmartFallbackCandidates(
           "vote_average.gte": "6.8",
           "vote_count.gte": "300",
           sort_by: "vote_average.desc",
+          ...dateFilterParams,
         })
       : Promise.resolve([]),
     topGenreIds.length > 0
@@ -294,6 +309,7 @@ export async function getSmartFallbackCandidates(
           "vote_average.gte": "7.2",
           "vote_count.gte": "600",
           sort_by: "popularity.desc",
+          ...dateFilterParams,
         })
       : Promise.resolve([]),
   ]);
@@ -359,6 +375,7 @@ export async function getSmartFallbackCandidates(
       const voteAverage = m.vote_average ?? 0;
       const releaseYear = Number(extractYear(m.release_date)) || 0;
 
+      if (!isYearWithinBounds(releaseYear, yearBounds)) continue;
       if (strictQuality && (voteCount < 120 || voteAverage < 6.3)) continue;
 
       const sources = Array.from(entry.sources);

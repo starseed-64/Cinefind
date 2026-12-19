@@ -42,6 +42,12 @@ import { NuvioSetupView } from "./NuvioSetupView";
 import { AiVaultModal } from "./AiVaultModal";
 import { GuidedInterviewPanel } from "./GuidedInterviewPanel";
 import { getPresetMeta } from "@/lib/ai-providers";
+import {
+  ERA_PRESETS,
+  MAX_ALLOWED_YEAR,
+  MIN_ALLOWED_YEAR,
+  matchEraPresetId,
+} from "@/lib/year-bounds";
 
 type Tab = "curate" | "lists" | "setup";
 
@@ -79,6 +85,9 @@ export function AppShell({
   const [seedDetails, setSeedDetails] = useState<CuratedMovie | null>(null);
   const [vibePrompt, setVibePrompt] = useState("");
   const [requestedCount, setRequestedCount] = useState<8 | 12 | 16>(12);
+  const [minReleaseYear, setMinReleaseYear] = useState<number | null>(null);
+  const [maxReleaseYear, setMaxReleaseYear] = useState<number | null>(null);
+  const [showCustomEraInputs, setShowCustomEraInputs] = useState(false);
   const [curating, setCurating] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -252,6 +261,8 @@ export function AppShell({
         body: JSON.stringify({
           seedTmdbId: selectedSeed.tmdbId,
           round,
+          minReleaseYear,
+          maxReleaseYear,
           priorQA: accumulatedAnswers.length > 0 ? accumulatedAnswers : undefined,
         }),
       });
@@ -295,6 +306,8 @@ export function AppShell({
           vibePrompt: vibePrompt.trim() || undefined,
           qaHistory: finalAnswers ?? (qaHistory.length > 0 ? qaHistory : undefined),
           count: requestedCount,
+          minReleaseYear,
+          maxReleaseYear,
         }),
       });
       const data = await res.json();
@@ -349,6 +362,8 @@ export function AppShell({
             year: m.releaseYear,
           })),
           count: requestedCount,
+          minReleaseYear,
+          maxReleaseYear,
         }),
       });
       const data = await res.json();
@@ -398,6 +413,8 @@ export function AppShell({
           vibePrompt: vibePrompt.trim() || undefined,
           qaHistory: qaHistory.length > 0 ? qaHistory : undefined,
           count: 8,
+          minReleaseYear,
+          maxReleaseYear,
           excludeTmdbIds,
           excludeTitles,
         }),
@@ -977,6 +994,75 @@ export function AppShell({
                       </div>
 
                       <div className="control-group">
+                        <label htmlFor="era-select" className="control-label">
+                          Movie Era
+                        </label>
+                        <select
+                          id="era-select"
+                          className="text-input era-select"
+                          value={
+                            showCustomEraInputs
+                              ? "custom"
+                              : matchEraPresetId(minReleaseYear, maxReleaseYear)
+                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === "custom") {
+                              setShowCustomEraInputs(true);
+                              return;
+                            }
+                            setShowCustomEraInputs(false);
+                            const preset = ERA_PRESETS.find((p) => p.id === val);
+                            setMinReleaseYear(preset?.min ?? null);
+                            setMaxReleaseYear(preset?.max ?? null);
+                          }}
+                        >
+                          {ERA_PRESETS.map((preset) => (
+                            <option key={preset.id} value={preset.id}>
+                              {preset.label}
+                            </option>
+                          ))}
+                          <option value="custom">Custom range…</option>
+                        </select>
+                      </div>
+
+                      {showCustomEraInputs ||
+                      matchEraPresetId(minReleaseYear, maxReleaseYear) === "custom" ? (
+                        <div className="control-group">
+                          <span className="control-label">Year Range</span>
+                          <div className="year-range-compact">
+                            <input
+                              type="number"
+                              className="text-input"
+                              min={MIN_ALLOWED_YEAR}
+                              max={MAX_ALLOWED_YEAR}
+                              value={minReleaseYear ?? ""}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                setMinReleaseYear(raw ? Math.trunc(Number(raw)) : null);
+                              }}
+                              placeholder="From"
+                              aria-label="Minimum release year"
+                            />
+                            <span style={{ color: "var(--text-muted)" }}>–</span>
+                            <input
+                              type="number"
+                              className="text-input"
+                              min={MIN_ALLOWED_YEAR}
+                              max={MAX_ALLOWED_YEAR}
+                              value={maxReleaseYear ?? ""}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                setMaxReleaseYear(raw ? Math.trunc(Number(raw)) : null);
+                              }}
+                              placeholder="To"
+                              aria-label="Maximum release year"
+                            />
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div className="control-group">
                         <span className="control-label">Movies</span>
                         <div className="segmented" role="group" aria-label="Pick count">
                           {([8, 12, 16] as const).map((n) => (
@@ -1066,11 +1152,19 @@ export function AppShell({
 
             {selectedSeed && interview && !curating ? (
               <GuidedInterviewPanel
+                key={`${selectedSeed.tmdbId}-${interview.round}`}
                 seedTitle={seedDetails?.title ?? selectedSeed.title}
                 interview={interview}
                 priorQA={qaHistory}
                 count={requestedCount}
                 onCountChange={setRequestedCount}
+                minReleaseYear={minReleaseYear}
+                maxReleaseYear={maxReleaseYear}
+                onYearBoundsChange={(min, max) => {
+                  setMinReleaseYear(min);
+                  setMaxReleaseYear(max);
+                  setShowCustomEraInputs(matchEraPresetId(min, max) === "custom");
+                }}
                 loadingFollowUp={loadingFollowUp}
                 curating={curating}
                 onAskFollowUp={(answers) =>

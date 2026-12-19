@@ -29,6 +29,8 @@ const RecommendBodySchema = z.object({
     .max(50)
     .optional(),
   count: z.number().int().min(4).max(20).optional(),
+  minReleaseYear: z.number().int().min(1900).max(2030).nullable().optional(),
+  maxReleaseYear: z.number().int().min(1900).max(2030).nullable().optional(),
   excludeTmdbIds: z.array(z.number().int().positive()).max(100).optional(),
   excludeTitles: z.array(z.string().max(200)).max(100).optional(),
 });
