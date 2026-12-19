@@ -450,7 +450,7 @@ export function AppShell({
             />
             <div className="brand-text">
               <span className="brand-name">Cinephind</span>
-              <span className="brand-sub">Nuvio Cinema Curator</span>
+              <span className="brand-sub">Cinema Curator</span>
             </div>
           </button>
 

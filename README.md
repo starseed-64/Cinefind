@@ -9,9 +9,11 @@
 
 # Cinephind
 
-### One film in. Your next obsession, found.
+### Start with one movie. Leave with a watchlist.
 
-Curate similar movies with **IMDb, Rotten Tomatoes & Metacritic** scores, refine your lineup in a clean visual review grid, and sync finished lists straight to **Nuvio Player** on your **Nvidia Shield** — plus optional **MDBList** syncing.
+<br />
+
+AI-powered movie discovery that pulls similar titles with **IMDb, Rotten Tomatoes, and Metacritic** scores. Curate your lineup in a clean visual review grid and sync finished lists straight to **Nuvio** or **Stremio Player** — with optional **MDBList** support.
 
 <br />
 
@@ -131,7 +133,7 @@ Click **Save & Publish to Nuvio**. Your list is saved to Supabase, bumped in you
 
 <br />
 
-## Nvidia Shield Setup (Nuvio Player)
+## Nuvio & Stremio Setup (Nvidia Shield)
 
 <br />
 
@@ -140,11 +142,11 @@ You only need to install the Cinephind addon once:
 <br />
 
 1. Open **Cinephind** and go to the **Nuvio Setup** tab.
-2. Copy your private **Nuvio Addon URL** (looks like `https://cinephind-starseed64.vercel.app/addon/<token>/manifest.json`).
-3. On your **Nvidia Shield**, open **Nuvio Player** *(tip: use the **Nvidia Shield TV** phone app to paste the URL quickly)*.
-4. Navigate to **Settings → Addons → Add Addon**, paste the URL, and confirm installation.
-5. Your **`Latest Curated List`** row on Nuvio Home updates automatically every time you save a new list.
-6. Whenever you want newly named lists to appear as **separate Home rows**, tap **Refresh / Reload Addons** once inside Nuvio settings.
+2. Copy your private **Addon Manifest URL** (looks like `https://cinephind-starseed64.vercel.app/addon/<token>/manifest.json`).
+3. On your **Nvidia Shield** (or any device), open **Nuvio Player** or **Stremio** *(tip: use the **Nvidia Shield TV** phone app to paste the URL quickly)*.
+4. In Nuvio, go to **Settings → Addons → Add Addon** and paste the URL (in Stremio, paste it into the Addons search bar) and confirm installation.
+5. Your **`Latest Curated List`** row on Home updates automatically every time you save a new list.
+6. Whenever you want newly named lists to appear as **separate Home rows**, tap **Refresh / Reload Addons** once inside settings (or reinstall the manifest URL in Stremio).
 
 <br />
 
