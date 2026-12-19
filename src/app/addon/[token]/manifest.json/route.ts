@@ -29,16 +29,14 @@ export async function GET(
     }
 
     const activeLists = await listMovieLists({ activeOnly: true });
-    const catalogs: StremioCatalog[] = [];
-
-    if (activeLists.length > 0) {
-      catalogs.push({
+    const catalogs: StremioCatalog[] = [
+      {
         type: "movie",
         id: "latest",
         name: "Latest Curated List",
         extra: [{ name: "skip", isRequired: false }],
-      });
-    }
+      },
+    ];
 
     for (const list of activeLists) {
       catalogs.push({
