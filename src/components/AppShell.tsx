@@ -1312,7 +1312,9 @@ export function AppShell({
                   <h1 className="hero-title">Start with one - leave with a list.</h1>
                   <p className="hero-subtitle">
                     AI-powered discovery for Movies &amp; Documentaries with
-                    IMDb, Rotten Tomatoes, and Metacritic scores.
+                    IMDb, Rotten Tomatoes,
+                    <br />
+                    and Metacritic scores.
                   </p>
                 </>
               ) : null}
