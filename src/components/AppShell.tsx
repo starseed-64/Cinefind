@@ -1322,7 +1322,7 @@ export function AppShell({
                 placeholder={
                   selectedSeed
                     ? "Switch to a different movie, documentary, or docuseries..."
-                    : "Search a movie, documentary, or docuseries (e.g. Inception, Free Solo, Planet Earth)…"
+                    : "Start with a movie or documentary"
                 }
                 compact={Boolean(selectedSeed)}
                 onSelect={selectSeedMovie}

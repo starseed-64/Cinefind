@@ -13,7 +13,7 @@ interface MovieSearchBoxProps {
 }
 
 export function MovieSearchBox({
-  placeholder = "Search movies, documentaries, or docuseries (e.g. Inception, Free Solo, Planet Earth)...",
+  placeholder = "Start with a movie or documentary",
   compact = false,
   onSelect,
   id = "movie-search-input",
