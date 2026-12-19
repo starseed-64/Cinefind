@@ -39,31 +39,16 @@ export async function GET(
       if (list.itemCount <= 0) continue;
       const hasMovies = (list.movieCount ?? list.itemCount) > 0;
       const hasSeries = (list.seriesCount ?? 0) > 0;
+      const catalogId = `list-${list.slug}`;
 
-      if (hasMovies) {
-        const movieCatKey = `movie:list-${list.slug}`;
-        if (!seenIds.has(movieCatKey)) {
-          seenIds.add(movieCatKey);
-          catalogs.push({
-            type: "movie",
-            id: `list-${list.slug}`,
-            name: list.title,
-            extra: [{ name: "skip", isRequired: false }],
-          });
-        }
-      }
-
-      if (hasSeries) {
-        const seriesCatKey = `series:series-${list.slug}`;
-        if (!seenIds.has(seriesCatKey)) {
-          seenIds.add(seriesCatKey);
-          catalogs.push({
-            type: "series",
-            id: `series-${list.slug}`,
-            name: hasMovies ? `${list.title} (Series)` : list.title,
-            extra: [{ name: "skip", isRequired: false }],
-          });
-        }
+      if (!seenIds.has(catalogId)) {
+        seenIds.add(catalogId);
+        catalogs.push({
+          type: !hasMovies && hasSeries ? "series" : "movie",
+          id: catalogId,
+          name: list.title,
+          extra: [{ name: "skip", isRequired: false }],
+        });
       }
     }
 
@@ -73,7 +58,7 @@ export async function GET(
 
     const manifest: StremioManifest = {
       id: `com.cinephind.${addon.addonToken.slice(0, 10)}`,
-      version: `1.2.${addon.manifestVersion}`,
+      version: `1.3.${addon.manifestVersion}`,
       name: addon.addonName || "Cinephind Lists",
       description:
         "AI-curated movies, documentaries & docuseries from Cinephind, synced live to Nuvio Player.",

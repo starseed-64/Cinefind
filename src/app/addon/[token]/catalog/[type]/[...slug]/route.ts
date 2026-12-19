@@ -73,12 +73,11 @@ export async function GET(
     const rpdbKey = addon.rpdbApiKey;
     const useRpdb = addon.useRpdbPosters && Boolean(rpdbKey);
 
-    const typedItems = list.items.filter((item) =>
-      type === "series"
-        ? item.mediaType === "tv"
-        : (item.mediaType ?? "movie") === "movie"
-    );
-    const sliced = typedItems.slice(skip, skip + 100);
+    const isLegacySeriesCatalog = catalogId.startsWith("series-");
+    const items = isLegacySeriesCatalog
+      ? list.items.filter((item) => item.mediaType === "tv")
+      : list.items;
+    const sliced = items.slice(skip, skip + 100);
     const metas: StremioMeta[] = sliced.map((item) => {
       const poster = useRpdb
         ? `https://api.ratingposterdb.com/${rpdbKey}/imdb/poster-default/${item.imdbId}.jpg?fallback=true`
@@ -94,7 +93,7 @@ export async function GET(
 
       return {
         id: item.imdbId,
-        type: type === "series" ? "series" : "movie",
+        type: item.mediaType === "tv" ? "series" : "movie",
         name: item.title,
         poster,
         posterShape: "poster",
