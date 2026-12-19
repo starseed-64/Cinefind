@@ -152,7 +152,7 @@ img {
 .topbar-inner {
   max-width: var(--max-width);
   margin: 0 auto;
-  padding: 26px 48px;
+  padding: 26px 148px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1754,6 +1754,12 @@ img {
 }
 
 /* Responsive */
+@media (max-width: 1024px) {
+  .topbar-inner {
+    padding: 20px 32px;
+  }
+}
+
 @media (max-width: 860px) {
   .seed-content {
     grid-template-columns: 104px 1fr;
