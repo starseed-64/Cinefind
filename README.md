@@ -64,11 +64,11 @@ Every recommendation is verified with a real IMDb ID (`tt...`) so your Nuvio scr
 
 ### Nuvio Setup & Nvidia Shield Guide
 
-Copy your private HTTPS addon URL, rename your addon display name, toggle **RPDB Rating Posters**, and run a live manifest verification check right from the dashboard.
+Copy your private HTTPS addon URL, rename your addon display name, toggle **RPDB Rating Posters**, run a live manifest verification check, or manage your **Encrypted AI Key Vault** right from the setup dashboard.
 
 <br />
 
-<img src="docs/screenshots/04-nuvio-setup.jpg" alt="Nuvio Setup screen with Cinephind logo badge, private addon URL, and Nvidia Shield instructions" width="100%" />
+<img src="docs/screenshots/04-nuvio-setup.jpg" alt="Nuvio Setup screen with Cinephind logo badge, private addon URL, Nvidia Shield instructions, and Encrypted AI Key Vault" width="100%" />
 
 <br />
 
@@ -80,14 +80,16 @@ Copy your private HTTPS addon URL, rename your addon display name, toggle **RPDB
 
 <br />
 
-- **Hybrid Recommendation Engine** — Powered by **Vercel AI Gateway** (LLM mood, theme & twist curation via AI SDK v7) with an automatic multi-signal **Cinephind Smart Engine** fallback combining TMDB recommendations, keywords, director filmography, and acclaimed genre matches.
+- **Encrypted BYOK AI Key Vault (Owner PIN Lock)** — Connect your own **Google Gemini**, **OpenAI**, **Anthropic**, or OpenAI-compatible API key directly in the app. Keys are encrypted server-side with **AES-256-GCM**, gated by your **Owner PIN** (`scrypt` + signed `HttpOnly` session cookie), and never returned to the browser or exposed to visitors.
+- **Guided AI Discovery Q&A** — When AI is connected, Cinephind asks focused tailoring questions (e.g. courtroom tension vs. espionage craft, pacing, tone, era) with an optional follow-up round to pinpoint exactly the style of films you want.
+- **Hybrid Recommendation Engine** — Powered by your connected LLM (or **Vercel AI Gateway**) via AI SDK v7, with an automatic multi-signal **Cinephind Smart Engine** fallback combining TMDB recommendations, keywords, director filmography, and acclaimed genre matches.
 - **Verified IMDb & Critic Ratings** — Every film is resolved against TMDB for a valid IMDb ID (`tt...`) and enriched with **IMDb**, **Rotten Tomatoes**, **Metacritic**, and **TMDB** scores via OMDb.
-- **Full Pre-Publish Review Grid** — Rename lists, add notes, keep/remove/restore movies, drag-and-drop or click arrows to reorder, include or exclude the seed movie, manually add films, or generate extra unique picks.
+- **Full Pre-Publish & Post-Publish Studio** — Rename lists, add notes, **Refine Lineup** with natural language prompts, keep/remove/restore movies, drag-and-drop or click arrows to reorder, include or exclude the seed movie, manually add films, generate extra unique picks, or reload any saved list back into the Studio to edit.
 - **Native Nuvio / Stremio Addon Protocol** — Built-in `/addon/<token>/manifest.json` and `/addon/<token>/catalog/movie/<id>.json` endpoints with CORS enabled and no login wall so your Nvidia Shield can reach them 24/7 over HTTPS.
 - **Auto-Updating "Latest Curated List" Row** — Saving a new list updates the `Latest Curated List` row in Nuvio immediately without reinstalling the addon.
 - **Optional RPDB Rating Posters** — Toggle posters with embedded IMDb/RT score badges via RatingPosterDB with automatic TMDB fallback.
 - **MDBList Sync** — Push any approved list directly to your **MDBList Watchlist** or any existing **MDBList static list**.
-- **Row-Level Secured Supabase Database** — Postgres tables protected with RLS and a server-only secret header (`x-app-secret`) so direct anonymous reads return empty results.
+- **Row-Level Secured Supabase Database** — Postgres tables (`movie_lists`, `movie_list_items`, `ai_vault`, `app_settings`) protected with RLS and a server-only secret header (`x-app-secret`) so direct anonymous reads return empty results.
 
 <br />
 
@@ -99,20 +101,22 @@ Copy your private HTTPS addon URL, rename your addon display name, toggle **RPDB
 
 <br />
 
-### 1. Pick a Seed Movie
+### 1. Connect AI (Optional) & Pick a Seed Movie
 
-Open [**Cinephind**](https://cinephind-starseed64.vercel.app) and search for any movie in the search bar — or click one of the five featured classic posters to start immediately.
+Click **Connect AI** in the top bar to store your Gemini, OpenAI, or Anthropic API key inside the PIN-protected Encrypted AI Vault — or start straight away with the built-in Smart Engine. Search for any movie or click one of the five featured classic posters to begin.
 
 <br />
 
-### 2. Generate Recommendations
+### 2. Guided Discovery or Quick Curate
 
-Optionally enter a vibe or filter direction (for example: *"slow-burn psychological tension, 2000s+, hidden gems"*), select **8, 12, or 16** picks, and click **Curate Similar Movies**.
+- With AI unlocked, click **Guided AI Questions** to let Cinephind ask quick tailoring questions (like *Argo* courtroom/political tension vs. heist pacing) and optionally refine with a follow-up round.
+- Or add an optional vibe prompt (for example: *"slow-burn psychological tension, 2000s+, hidden gems"*), select **8, 12, or 16** picks, and click **Curate Similar Movies**.
 
 <br />
 
 ### 3. Review & Refine Your Lineup
 
+- Use **Refine Lineup** to steer the active list with a natural-language instruction (e.g. *"more courtroom tension, fewer sci-fi picks, 1990s+"*).
 - Click **`×`** on any movie card to exclude it (click **Restore to List** below if you change your mind).
 - Drag cards or use the **`←` / `→`** buttons to set the exact order shown in Nuvio.
 - Toggle **Include "\<Seed Movie\>"** if you want the original film at `#1`.
@@ -121,9 +125,9 @@ Optionally enter a vibe or filter direction (for example: *"slow-burn psychologi
 
 <br />
 
-### 4. Publish to Nuvio
+### 4. Publish to Nuvio & Edit Anytime
 
-Click **Save & Publish to Nuvio**. Your list is saved to Supabase, bumped in your addon manifest, and immediately available to Nuvio Player. You can also manage, edit, hide/show, or delete lists anytime under **My Nuvio Lists**.
+Click **Save & Publish to Nuvio**. Your list is saved to Supabase, bumped in your addon manifest, and immediately available to Nuvio or Stremio Player. Under **My Nuvio Lists**, you can manage, toggle visibility, delete, or click **Edit in Studio** to reopen and modify any saved list.
 
 <br />
 
@@ -166,18 +170,20 @@ You only need to install the Cinephind addon once:
 
 <br />
 
-## Unlocking Full AI Curation (Vercel AI Gateway)
+## Connecting Your AI Key (Encrypted Vault or Vercel AI Gateway)
 
 <br />
 
 Cinephind works out of the box using its multi-signal **Smart Engine** (TMDB recommendations, keywords, director filmography, and acclaimed genre overlap enriched with OMDb ratings).
 
-To enable full LLM mood, theme, and twist curation:
+To unlock **Guided AI Discovery Q&A** and deep LLM curation:
 
 <br />
 
-1. Open **Vercel → AI Gateway** for your team and activate your free credits.
-2. No code changes or redeploys are required — `POST /api/recommend` automatically switches from the Smart Engine to the configured `AI_GATEWAY_MODEL` (`google/gemini-2.5-flash` by default).
+1. Click **Connect AI** in the top navigation bar (or **Connect AI API Key** on the **Nuvio Setup** tab).
+2. Choose your provider (**Google Gemini**, **OpenAI**, **Anthropic**, or **OpenAI-Compatible**), select a model, paste your API key, and set an **Owner PIN**.
+3. Cinephind verifies your key, encrypts it with **AES-256-GCM** using `APP_DB_SECRET`, and stores only the ciphertext in Supabase — visitors cannot read your key, unlock your vault, or spend your quota without your PIN.
+4. *(Optional alternative)* You can also activate **Vercel AI Gateway** credits on your team for automatic gateway fallback via `AI_GATEWAY_MODEL` (`google/gemini-2.5-flash` by default).
 
 <br />
 
@@ -192,7 +198,8 @@ To enable full LLM mood, theme, and twist curation:
 | Layer | Technology |
 | --- | --- |
 | **Framework** | Next.js 16 (App Router, TypeScript, Vanilla CSS) |
-| **AI & Curation** | Vercel AI SDK v7 + Vercel AI Gateway + TMDB Smart Engine |
+| **AI & Curation** | Vercel AI SDK v7 (BYOK Gemini / OpenAI / Anthropic + Vercel AI Gateway) + TMDB Smart Engine |
+| **Security & Vault** | AES-256-GCM key encryption, `scrypt` Owner PIN hashing, HMAC-signed `HttpOnly` session cookies |
 | **Metadata & Ratings** | TMDB API v3, OMDb API (IMDb, RT, Metacritic), RPDB |
 | **List Sync** | Stremio / Nuvio Addon Protocol v3 + MDBList REST API |
 | **Database** | Supabase Postgres (Row-Level Security + `x-app-secret` gating) |
