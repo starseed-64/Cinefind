@@ -576,6 +576,11 @@ img {
   color: var(--text-primary);
 }
 
+.search-input:focus,
+.search-input:focus-visible {
+  outline: none;
+}
+
 .search-input.compact {
   padding: 10px 38px 10px 38px;
   font-size: 14px;
