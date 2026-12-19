@@ -790,9 +790,9 @@ export function AppShell({
                     className="hero-emblem"
                   />
                   <h1 className="hero-title">
-                    Start with one movie.
+                    Start with one Movie.
                     <br />
-                    Leave with a watchlist.
+                    Leave with a Watchlist.
                   </h1>
                   <p className="hero-subtitle">
                     AI-powered movie discovery that pulls similar titles with
