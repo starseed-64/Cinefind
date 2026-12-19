@@ -144,7 +144,7 @@ img {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(11, 11, 13, 0.84);
+  background: rgba(11, 11, 13, 0.94);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--border-subtle);
@@ -164,8 +164,9 @@ img {
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   flex-shrink: 0;
+  text-align: left;
 }
 
 .brand-mark {
@@ -182,7 +183,10 @@ img {
 .brand-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.05;
+  align-items: flex-start;
+  text-align: left;
+  gap: 2px;
+  line-height: 1.02;
 }
 
 .brand-name {

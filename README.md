@@ -2,12 +2,10 @@
 
 <br />
 
-<img src="public/cinephind-logo.png" alt="Cinephind Logo" width="112" height="112" />
+<img src="docs/cinephind-logo-lockup.png" alt="Cinephind — Cinema Curator" width="380" />
 
 <br />
 <br />
-
-# Cinephind
 
 ### Start with one movie. Leave with a watchlist.
 
