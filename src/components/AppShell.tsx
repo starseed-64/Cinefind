@@ -1100,9 +1100,11 @@ export function AppShell({
       ? "documentary"
       : "movie";
 
+  const isLauncherView = activeTab === "curate" && !selectedSeed;
+
   return (
-    <div className="app-shell">
-      {activeTab === "curate" && !selectedSeed ? <LauncherFilmstripBg /> : null}
+    <div className={`app-shell ${isLauncherView ? "app-shell--launcher" : ""}`}>
+      {isLauncherView ? <LauncherFilmstripBg /> : null}
       <header className="topbar">
         <div className="topbar-inner">
           <button
@@ -1202,7 +1204,9 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="main-container">
+      <main
+        className={`main-container ${isLauncherView ? "main-container--launcher" : ""}`}
+      >
         {activeTab === "curate" ? (
           <>
             {publishedList ? (

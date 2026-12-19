@@ -256,6 +256,31 @@ img {
   padding: 36px 24px 120px;
 }
 
+.app-shell--launcher .topbar {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+
+.app-shell--launcher .nav-tabs {
+  background: rgba(18, 18, 24, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.app-shell--launcher .main-container--launcher {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding-top: 0;
+  padding-bottom: 92px;
+}
+
+.app-shell--launcher .main-container--launcher .curate-hero {
+  margin: 0 auto;
+  width: 100%;
+}
+
 .filmstrip-bg {
   position: fixed;
   inset: 0;
@@ -263,27 +288,65 @@ img {
   overflow: hidden;
   pointer-events: none;
   background-color: #0b0b0d;
+  perspective: 1100px;
+  perspective-origin: 50% 50%;
 }
 
 .filmstrip-stage {
   position: absolute;
-  inset: -18% -14%;
+  inset: -14% -16%;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 36px;
-  transform: rotate(-6deg);
+  justify-content: center;
+  gap: 14px;
+  transform-style: preserve-3d;
+  transform: rotateX(16deg) rotateY(-6deg) rotateZ(-6deg) scale(1.16);
   transform-origin: center;
 }
 
 .filmstrip-strip {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: #0d0d11;
-  border-top: 1px solid rgba(229, 169, 59, 0.22);
-  border-bottom: 1px solid rgba(229, 169, 59, 0.22);
-  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.72);
+  border-top: 1px solid rgba(229, 169, 59, 0.24);
+  border-bottom: 1px solid rgba(229, 169, 59, 0.24);
+  transform-style: preserve-3d;
+  box-shadow:
+    0 26px 46px rgba(0, 0, 0, 0.85),
+    0 6px 0 rgba(7, 7, 10, 0.96),
+    inset 0 1px 0 rgba(242, 188, 82, 0.26),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85);
   overflow: hidden;
+}
+
+.filmstrip-strip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 22%,
+    rgba(255, 244, 214, 0.055) 48%,
+    transparent 70%
+  );
+}
+
+.strip-depth-1 {
+  transform: translateZ(-36px) rotateX(10deg);
+}
+
+.strip-depth-2 {
+  transform: translateZ(16px) rotateX(-7deg);
+}
+
+.strip-depth-3 {
+  transform: translateZ(48px) rotateX(9deg);
+}
+
+.strip-depth-4 {
+  transform: translateZ(8px) rotateX(-8deg);
 }
 
 .filmstrip-sprockets {
@@ -346,10 +409,10 @@ img {
   inset: 0;
   background:
     radial-gradient(
-      ellipse 54% 46% at 50% 48%,
-      rgba(11, 11, 13, 0.92) 0%,
-      rgba(11, 11, 13, 0.72) 56%,
-      rgba(11, 11, 13, 0.28) 100%
+      ellipse 52% 44% at 50% 50%,
+      rgba(11, 11, 13, 0.88) 0%,
+      rgba(11, 11, 13, 0.62) 52%,
+      rgba(11, 11, 13, 0.18) 100%
     ),
     radial-gradient(
       ellipse 60% 48% at 10% 8%,
@@ -358,10 +421,10 @@ img {
     ),
     linear-gradient(
       180deg,
-      rgba(11, 11, 13, 0.65) 0%,
-      rgba(11, 11, 13, 0.14) 30%,
-      rgba(11, 11, 13, 0.18) 72%,
-      rgba(11, 11, 13, 0.62) 100%
+      rgba(11, 11, 13, 0.42) 0%,
+      rgba(11, 11, 13, 0.08) 28%,
+      rgba(11, 11, 13, 0.10) 72%,
+      rgba(11, 11, 13, 0.48) 100%
     );
 }
 
@@ -390,10 +453,14 @@ img {
 }
 
 @media (max-width: 640px) {
+  .app-shell--launcher .main-container--launcher {
+    padding-top: 0;
+    padding-bottom: 96px;
+  }
   .filmstrip-stage {
-    inset: -12% -26%;
-    gap: 28px;
-    transform: rotate(-7deg);
+    inset: -10% -28%;
+    gap: 10px;
+    transform: rotateX(14deg) rotateY(-5deg) rotateZ(-7deg) scale(1.14);
   }
   .filmstrip-sprockets {
     height: 16px;
@@ -406,7 +473,7 @@ img {
     gap: 10px;
   }
   .filmstrip-frame {
-    width: 98px;
+    width: 96px;
   }
 }
 

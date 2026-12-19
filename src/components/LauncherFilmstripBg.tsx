@@ -2,16 +2,18 @@
 
 const FILMSTRIP_ROWS: Array<{
   id: string;
+  depthClass: string;
   direction: "left" | "right";
   duration: string;
   opacity: number;
   posters: string[];
 }> = [
   {
-    id: "strip-top",
+    id: "strip-1",
+    depthClass: "strip-depth-1",
     direction: "left",
-    duration: "105s",
-    opacity: 0.34,
+    duration: "106s",
+    opacity: 0.44,
     posters: [
       "https://image.tmdb.org/t/p/w342/3bhkrj58Vtu7enYsRolD1fZdja1.jpg", // The Godfather
       "https://image.tmdb.org/t/p/w342/ve72VxNqjGM69Uky4WTo2bK6rfq.jpg", // 2001: A Space Odyssey
@@ -22,10 +24,11 @@ const FILMSTRIP_ROWS: Array<{
     ],
   },
   {
-    id: "strip-mid",
+    id: "strip-2",
+    depthClass: "strip-depth-2",
     direction: "right",
-    duration: "120s",
-    opacity: 0.24,
+    duration: "118s",
+    opacity: 0.50,
     posters: [
       "https://image.tmdb.org/t/p/w342/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg", // Blade Runner 2049
       "https://image.tmdb.org/t/p/w342/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg", // Dune: Part Two
@@ -36,10 +39,11 @@ const FILMSTRIP_ROWS: Array<{
     ],
   },
   {
-    id: "strip-bottom",
+    id: "strip-3",
+    depthClass: "strip-depth-3",
     direction: "left",
-    duration: "92s",
-    opacity: 0.44,
+    duration: "88s",
+    opacity: 0.56,
     posters: [
       "https://image.tmdb.org/t/p/w342/7IiTTgloJzvGI1TAYymCfbfl3vT.jpg", // Parasite
       "https://image.tmdb.org/t/p/w342/uhviyknTT5cEQXbn6vWIqfM4vGm.jpg", // Prisoners
@@ -49,6 +53,21 @@ const FILMSTRIP_ROWS: Array<{
       "https://image.tmdb.org/t/p/w342/v4QfYZMACODlWul9doN9RxE99ag.jpg", // Free Solo
     ],
   },
+  {
+    id: "strip-4",
+    depthClass: "strip-depth-4",
+    direction: "right",
+    duration: "102s",
+    opacity: 0.46,
+    posters: [
+      "https://image.tmdb.org/t/p/w342/ljsZTbVsrQSqZgWeep2B1QiDKuh.jpg", // Inception
+      "https://image.tmdb.org/t/p/w342/6YmeO4pB7XTh8P8F960O1uA14JO.jpg", // Zodiac
+      "https://image.tmdb.org/t/p/w342/6d5XOczc226jECq0LIX0siKtgHR.jpg", // No Country for Old Men
+      "https://image.tmdb.org/t/p/w342/dmJW8IAKHKxFNiUnoDR7JfsK7Rp.jpg", // Ex Machina
+      "https://image.tmdb.org/t/p/w342/3bhkrj58Vtu7enYsRolD1fZdja1.jpg", // The Godfather
+      "https://image.tmdb.org/t/p/w342/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg", // Dune: Part Two
+    ],
+  },
 ];
 
 export function LauncherFilmstripBg() {
@@ -56,12 +75,11 @@ export function LauncherFilmstripBg() {
     <div className="filmstrip-bg" aria-hidden="true">
       <div className="filmstrip-stage">
         {FILMSTRIP_ROWS.map((row) => {
-          // Repeat twice for seamless translateX(-50%) loop
           const loopPosters = [...row.posters, ...row.posters, ...row.posters, ...row.posters];
           return (
             <div
               key={row.id}
-              className="filmstrip-strip"
+              className={`filmstrip-strip ${row.depthClass}`}
               style={{ opacity: row.opacity }}
             >
               <div className="filmstrip-sprockets" />
