@@ -258,7 +258,7 @@ img {
 /* Hero / Curate Entry */
 .curate-hero {
   max-width: 780px;
-  margin: 34px auto 44px;
+  margin: clamp(56px, 14vh, 140px) auto 48px;
   text-align: center;
   display: flex;
   flex-direction: column;

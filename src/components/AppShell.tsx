@@ -20,7 +20,6 @@ import {
   Send,
   Settings2,
   Sparkles,
-  Star,
   Wand2,
   X,
 } from "lucide-react";
@@ -83,20 +82,11 @@ function formatSeriesMeta(item: {
 
 type Tab = "curate" | "lists" | "setup";
 
-const FALLBACK_STARTER_MOVIES: Array<{ tmdbId: number; title: string; year: string }> = [
-  { tmdbId: 27205, title: "Inception", year: "2010" },
-  { tmdbId: 146233, title: "Prisoners", year: "2013" },
-  { tmdbId: 335984, title: "Blade Runner 2049", year: "2017" },
-  { tmdbId: 496243, title: "Parasite", year: "2019" },
-  { tmdbId: 329865, title: "Arrival", year: "2016" },
-];
-
 interface AppShellProps {
   initialUser: AuthUserSummary | null;
   initialSettings: AppSettings | null;
   initialLists: MovieListSummary[];
   initialAiStatus?: AiVaultPublicStatus | null;
-  starterMovies?: TmdbSearchMovie[];
 }
 
 export function AppShell({
@@ -104,7 +94,6 @@ export function AppShell({
   initialSettings,
   initialLists,
   initialAiStatus = null,
-  starterMovies = [],
 }: AppShellProps) {
   const currentUser = initialUser;
   const [activeTab, setActiveTab] = useState<Tab>("curate");
@@ -302,41 +291,6 @@ export function AppShell({
     setListDescription("");
     setIncludeSeed(false);
     setShowAddDrawer(false);
-  }
-
-  async function selectStarter(starter: {
-    tmdbId: number;
-    title: string;
-    year: string;
-  }) {
-    setError(null);
-    try {
-      const res = await fetch(
-        `/api/movies/search?q=${encodeURIComponent(starter.title)}`
-      );
-      if (!res.ok) throw new Error("Lookup failed");
-      const data = (await res.json()) as { results?: TmdbSearchMovie[] };
-      const exact =
-        data.results?.find((m) => m.tmdbId === starter.tmdbId) ??
-        data.results?.[0];
-      if (exact) {
-        selectSeedMovie(exact);
-        return;
-      }
-    } catch {
-      // Fall through to minimal stub
-    }
-    selectSeedMovie({
-      tmdbId: starter.tmdbId,
-      title: starter.title,
-      originalTitle: starter.title,
-      releaseYear: starter.year,
-      posterUrl: null,
-      backdropUrl: null,
-      overview: "",
-      tmdbRating: null,
-      voteCount: 0,
-    });
   }
 
   async function handleStartInterview(
@@ -1343,69 +1297,6 @@ export function AppShell({
                 onSelect={selectSeedMovie}
               />
             </div>
-
-            {!selectedSeed ? (
-              <section className="starter-showcase" aria-label="Start with a classic">
-                <div className="starter-showcase-header">
-                  <span className="section-label" style={{ margin: 0 }}>
-                    Or start with a modern classic
-                  </span>
-                </div>
-                {starterMovies.length > 0 ? (
-                  <div className="starter-posters-grid">
-                    {starterMovies.map((movie) => (
-                      <button
-                        key={movie.tmdbId}
-                        type="button"
-                        className="starter-poster-card"
-                        onClick={() => selectSeedMovie(movie)}
-                      >
-                        <div className="starter-poster-frame">
-                          {movie.posterUrl ? (
-                            <img
-                              src={movie.posterUrl}
-                              alt={movie.title}
-                              className="starter-poster-img"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className="card-poster-placeholder">
-                              <Film size={24} />
-                            </div>
-                          )}
-                          {movie.tmdbRating ? (
-                            <span className="starter-rating-pill">
-                              <Star size={10} fill="#e5a93b" color="#e5a93b" />
-                              {movie.tmdbRating.toFixed(1)}
-                            </span>
-                          ) : null}
-                          <div className="starter-poster-sheen" />
-                        </div>
-                        <div className="starter-poster-meta">
-                          <span className="starter-poster-title">{movie.title}</span>
-                          <span className="starter-poster-year">
-                            {movie.releaseYear || "TBA"}
-                          </span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="starter-row">
-                    {FALLBACK_STARTER_MOVIES.map((s) => (
-                      <button
-                        key={s.tmdbId}
-                        type="button"
-                        className="starter-chip"
-                        onClick={() => selectStarter(s)}
-                      >
-                        {s.title}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            ) : null}
 
             {selectedSeed ? (
               <div className="seed-banner">
