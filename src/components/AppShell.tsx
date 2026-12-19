@@ -1167,7 +1167,7 @@ export function AppShell({
                   refreshLists();
                 }}
               >
-                <Library size={14} /> My Cinephind Lists
+                <Library size={14} /> My Lists
                 {savedLists.length > 0 ? (
                   <span className="nav-count">{savedLists.length}</span>
                 ) : null}
@@ -1177,7 +1177,7 @@ export function AppShell({
                 className={`nav-tab ${activeTab === "setup" ? "active" : ""}`}
                 onClick={() => setActiveTab("setup")}
               >
-                <Settings2 size={14} /> Nuvio &amp; Stremio Setup
+                <Settings2 size={14} /> Nuvio Setup
               </button>
             </nav>
 
@@ -1316,11 +1316,9 @@ export function AppShell({
                     Leave with a Watchlist.
                   </h1>
                   <p className="hero-subtitle">
-                    AI-powered discovery for movies, documentaries, and
-                    docuseries with IMDb, Rotten Tomatoes, and Metacritic
-                    scores. Curate your lineup in a clean visual review grid
-                    and sync finished lists straight to Nuvio or Stremio Player
-                    - with optional MDBList support.
+                    AI-powered discovery for Movies &amp; Documentaries with
+                    IMDb, Rotten Tomatoes, and Metacritic scores. Curate and
+                    sync straight to Nuvio.
                   </p>
                 </>
               ) : null}

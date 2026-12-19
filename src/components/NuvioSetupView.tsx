@@ -161,7 +161,7 @@ export function NuvioSetupView({
     <section>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Nuvio &amp; Stremio Setup</h1>
+          <h1 className="page-title">Nuvio Setup</h1>
           <p className="page-desc">
             Install your private Cinephind Addon on your device of choice (ex.
             Apple TV, Amazon FireTV, Android TV Box, Nvidia Shield, Smart-TV
