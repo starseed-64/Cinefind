@@ -44,6 +44,7 @@ import { MyListsView } from "./MyListsView";
 import { NuvioSetupView } from "./NuvioSetupView";
 import { AiVaultModal } from "./AiVaultModal";
 import { GuidedInterviewPanel } from "./GuidedInterviewPanel";
+import { LauncherFilmstripBg } from "./LauncherFilmstripBg";
 import { getPresetMeta } from "@/lib/ai-providers";
 import {
   ERA_PRESETS,
@@ -1101,9 +1102,7 @@ export function AppShell({
 
   return (
     <div className="app-shell">
-      {activeTab === "curate" && !selectedSeed ? (
-        <div className="launcher-wallpaper" aria-hidden="true" />
-      ) : null}
+      {activeTab === "curate" && !selectedSeed ? <LauncherFilmstripBg /> : null}
       <header className="topbar">
         <div className="topbar-inner">
           <button
