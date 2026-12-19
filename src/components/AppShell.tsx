@@ -1807,7 +1807,11 @@ export function AppShell({
                         className="text-input"
                         value={refinePrompt}
                         onChange={(e) => setRefinePrompt(e.target.value)}
-                        placeholder="Refine this lineup (e.g. 'more courtroom tension, fewer action films, 1990s+')"
+                        placeholder={
+                          isSeedDocumentary
+                            ? "Refine this lineup (e.g. 'more investigative, fewer nature series, 2010s+')"
+                            : "Refine this lineup (e.g. 'more courtroom tension, fewer action films, 1990s+')"
+                        }
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && refinePrompt.trim() && !refining) {
                             handleRefineWithAi();
@@ -2307,8 +2311,16 @@ export function AppShell({
                       {listTitle.trim() || `If You Loved ${selectedSeed?.title}`}
                     </span>
                     <span className="publish-meta">
-                      {keptMovies.length} verified movie
-                      {keptMovies.length === 1 ? "" : "s"} ready for Nuvio Player
+                      {keptMovies.length} verified{" "}
+                      {isSeedDocumentary ||
+                      keptMovies.some((m) => m.mediaType === "tv")
+                        ? keptMovies.length === 1
+                          ? "title"
+                          : "titles"
+                        : keptMovies.length === 1
+                          ? "movie"
+                          : "movies"}{" "}
+                      ready for Nuvio Player
                     </span>
                   </div>
                   <div className="publish-actions">
