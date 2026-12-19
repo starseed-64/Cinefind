@@ -370,6 +370,7 @@ img {
   display: flex;
   width: max-content;
   gap: 14px;
+  padding-right: 14px;
   will-change: transform;
 }
 
@@ -485,6 +486,7 @@ img {
   }
   .filmstrip-track {
     gap: 10px;
+    padding-right: 10px;
   }
   .filmstrip-frame {
     width: 96px;
