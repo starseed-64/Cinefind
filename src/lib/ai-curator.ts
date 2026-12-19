@@ -319,7 +319,7 @@ function buildSmartMetadata(
 export async function curateSimilarMovies(
   opts: CurateOptions
 ): Promise<RecommendResponse> {
-  const targetCount = Math.min(Math.max(opts.count ?? 12, 4), 20);
+  const targetCount = Math.min(Math.max(opts.count ?? 12, 1), 20);
   const { minYear, maxYear } = normalizeYearBounds(opts);
   const yearBounds = { minReleaseYear: minYear, maxReleaseYear: maxYear };
   const yearBoundsLabel = formatYearBoundsLabel(yearBounds);
@@ -463,9 +463,9 @@ export async function curateSimilarMovies(
         if (curatedMovies.length >= targetCount) break;
       }
 
-      if (curatedMovies.length < Math.min(4, targetCount)) {
+      if (curatedMovies.length === 0) {
         throw new Error(
-          `AI returned only ${curatedMovies.length} TMDB-verified movies`
+          "AI did not return any new TMDB-verified movies matching your filters"
         );
       }
     } catch (err) {

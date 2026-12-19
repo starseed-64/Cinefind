@@ -938,6 +938,65 @@ img {
   filter: grayscale(0.75);
 }
 
+.movie-card.is-replacement {
+  border-color: rgba(229, 169, 59, 0.48);
+  box-shadow: 0 0 0 1px rgba(229, 169, 59, 0.2), var(--shadow-card);
+}
+
+.movie-card.replacing-card {
+  border-style: dashed;
+  border-color: var(--border-amber);
+}
+
+.undo-swap-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 11px 15px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(229, 169, 59, 0.1);
+  border: 1px solid rgba(229, 169, 59, 0.34);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.undo-swap-text {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.undo-swap-count {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.card-new-badge {
+  position: absolute;
+  top: 10px;
+  left: 46px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(229, 169, 59, 0.92);
+  color: var(--accent-amber-text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.card-replaced-note {
+  font-size: 11.5px;
+  color: #f3cf86;
+  line-height: 1.35;
+}
+
 .card-poster-wrap {
   position: relative;
   aspect-ratio: 2 / 3;

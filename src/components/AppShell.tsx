@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -48,8 +48,15 @@ import {
   ERA_PRESETS,
   MAX_ALLOWED_YEAR,
   MIN_ALLOWED_YEAR,
+  isYearWithinBounds,
   matchEraPresetId,
 } from "@/lib/year-bounds";
+import {
+  insertReplacementAtRemovedMovie,
+  pickReplacementFromQueue,
+  revertRemovalTransition,
+  type RemovalRecord,
+} from "@/lib/list-replacements";
 
 type Tab = "curate" | "lists" | "setup";
 
@@ -108,7 +115,59 @@ export function AppShell({
   const [refining, setRefining] = useState(false);
   const [recommendations, setRecommendations] = useState<CuratedMovie[]>([]);
   const [removedIds, setRemovedIds] = useState<Set<number>>(new Set());
+  const [replacementQueue, setReplacementQueue] = useState<CuratedMovie[]>([]);
+  const [removalHistory, setRemovalHistory] = useState<RemovalRecord[]>([]);
+  const [recentlyReplacedIds, setRecentlyReplacedIds] = useState<Set<number>>(
+    new Set()
+  );
+  const [replacementNotice, setReplacementNotice] = useState<string | null>(
+    null
+  );
   const [includeSeed, setIncludeSeed] = useState(false);
+
+  const sessionVersionRef = useRef(0);
+  const cancelledSwapIdsRef = useRef<Set<string>>(new Set());
+  const swapSeqRef = useRef(0);
+  const topUpInFlightRef = useRef(false);
+  const recommendationsRef = useRef<CuratedMovie[]>([]);
+  const removedIdsRef = useRef<Set<number>>(new Set());
+  const replacementQueueRef = useRef<CuratedMovie[]>([]);
+  const removalHistoryRef = useRef<RemovalRecord[]>([]);
+
+  useEffect(() => {
+    recommendationsRef.current = recommendations;
+  }, [recommendations]);
+
+  useEffect(() => {
+    removedIdsRef.current = removedIds;
+  }, [removedIds]);
+
+  useEffect(() => {
+    replacementQueueRef.current = replacementQueue;
+  }, [replacementQueue]);
+
+  useEffect(() => {
+    removalHistoryRef.current = removalHistory;
+  }, [removalHistory]);
+
+  function updateYearBounds(nextMin: number | null, nextMax: number | null) {
+    setMinReleaseYear(nextMin);
+    setMaxReleaseYear(nextMax);
+    replacementQueueRef.current = [];
+    setReplacementQueue([]);
+  }
+
+  function resetReplacementState() {
+    sessionVersionRef.current += 1;
+    cancelledSwapIdsRef.current = new Set();
+    topUpInFlightRef.current = false;
+    replacementQueueRef.current = [];
+    removalHistoryRef.current = [];
+    setReplacementQueue([]);
+    setRemovalHistory([]);
+    setRecentlyReplacedIds(new Set());
+    setReplacementNotice(null);
+  }
   const [listTitle, setListTitle] = useState("");
   const [listDescription, setListDescription] = useState("");
   const [sourceInfo, setSourceInfo] = useState<{
@@ -205,6 +264,7 @@ export function AppShell({
     setSeedDetails(null);
     setRecommendations([]);
     setRemovedIds(new Set());
+    resetReplacementState();
     setPublishedList(null);
     setSourceInfo(null);
     setError(null);
@@ -309,6 +369,7 @@ export function AppShell({
     setSourceInfo(null);
     setRecommendations([]);
     setRemovedIds(new Set());
+    resetReplacementState();
     if (finalAnswers) {
       setQaHistory(finalAnswers);
     }
@@ -393,6 +454,7 @@ export function AppShell({
       setSeedDetails(payload.seedMovie);
       setRecommendations(payload.recommendations);
       setRemovedIds(new Set());
+      resetReplacementState();
       if (payload.suggestedListTitle) {
         setListTitle(payload.suggestedListTitle);
       }
@@ -496,13 +558,358 @@ export function AppShell({
     }
   }
 
-  function toggleRemoveMovie(tmdbId: number) {
-    setRemovedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(tmdbId)) next.delete(tmdbId);
-      else next.add(tmdbId);
+  async function fetchFreshReplacements(opts: {
+    capturedVersion: number;
+    seedMovieId: number;
+    seedTitle: string;
+    activeKept: CuratedMovie[];
+    excludeTmdbIds: number[];
+    excludeTitles: string[];
+  }): Promise<CuratedMovie[]> {
+    const res = await fetch("/api/recommend", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        seedTmdbId: opts.seedMovieId,
+        vibePrompt: vibePrompt.trim() || undefined,
+        qaHistory: qaHistory.length > 0 ? qaHistory : undefined,
+        currentKeptMovies: opts.activeKept.map((m) => ({
+          title: m.title,
+          year: m.releaseYear,
+        })),
+        count: 4,
+        minReleaseYear,
+        maxReleaseYear,
+        excludeTmdbIds: opts.excludeTmdbIds,
+        excludeTitles: opts.excludeTitles,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (data.code === "AI_LOCKED") setShowAiVault(true);
+      throw new Error(data.error || "Could not propose a replacement movie");
+    }
+
+    if (sessionVersionRef.current !== opts.capturedVersion) {
+      return [];
+    }
+
+    const payload = data as RecommendResponse;
+    if (payload.warning) {
+      setSourceInfo({
+        source: payload.source,
+        model: payload.model,
+        warning: payload.warning,
+      });
+    }
+
+    const knownIds = new Set<number>([
+      opts.seedMovieId,
+      ...recommendationsRef.current.map((m) => m.tmdbId),
+      ...removedIdsRef.current,
+    ]);
+    const bounds = { minReleaseYear, maxReleaseYear };
+    return payload.recommendations.filter(
+      (m) =>
+        !knownIds.has(m.tmdbId) &&
+        isYearWithinBounds(m.releaseYear, bounds)
+    );
+  }
+
+  function appendToReplacementQueue(extras: CuratedMovie[]) {
+    if (extras.length === 0) return;
+    setReplacementQueue((prev) => {
+      const seen = new Set<number>([
+        ...prev.map((m) => m.tmdbId),
+        ...recommendationsRef.current.map((m) => m.tmdbId),
+        ...removedIdsRef.current,
+      ]);
+      const additions = extras.filter((m) => {
+        if (seen.has(m.tmdbId)) return false;
+        seen.add(m.tmdbId);
+        return true;
+      });
+      const next = [...prev, ...additions];
+      replacementQueueRef.current = next;
       return next;
     });
+  }
+
+  async function handleTopUpReplacementQueue(capturedVersion: number) {
+    if (!selectedSeed || topUpInFlightRef.current) return;
+    topUpInFlightRef.current = true;
+    try {
+      const currentRecs = recommendationsRef.current;
+      const currentRemoved = removedIdsRef.current;
+      const currentQueue = replacementQueueRef.current;
+      const excludeTmdbIds = Array.from(
+        new Set([
+          selectedSeed.tmdbId,
+          ...(seedDetails ? [seedDetails.tmdbId] : []),
+          ...currentRecs.map((m) => m.tmdbId),
+          ...currentRemoved,
+          ...currentQueue.map((m) => m.tmdbId),
+        ])
+      );
+      const excludeTitles = Array.from(
+        new Set([
+          selectedSeed.title,
+          ...(seedDetails ? [seedDetails.title] : []),
+          ...currentRecs.map((m) => m.title),
+          ...currentQueue.map((m) => m.title),
+        ])
+      );
+      const activeKept = currentRecs.filter((m) => !currentRemoved.has(m.tmdbId));
+      const fresh = await fetchFreshReplacements({
+        capturedVersion,
+        seedMovieId: selectedSeed.tmdbId,
+        seedTitle: selectedSeed.title,
+        activeKept,
+        excludeTmdbIds,
+        excludeTitles,
+      });
+      if (sessionVersionRef.current === capturedVersion && fresh.length > 0) {
+        appendToReplacementQueue(fresh);
+      }
+    } catch {
+      // Background top-up is best-effort only.
+    } finally {
+      if (sessionVersionRef.current === capturedVersion) {
+        topUpInFlightRef.current = false;
+      }
+    }
+  }
+
+  async function handleDeleteAndReplace(
+    movie: CuratedMovie,
+    originalActiveIndex: number
+  ) {
+    if (!selectedSeed) {
+      setRemovedIds((prev) => {
+        const next = new Set(prev);
+        next.add(movie.tmdbId);
+        removedIdsRef.current = next;
+        return next;
+      });
+      return;
+    }
+
+    const capturedVersion = sessionVersionRef.current;
+    const swapId = `swap-${++swapSeqRef.current}`;
+    const currentRecs = recommendationsRef.current;
+    const nextRemoved = new Set(removedIdsRef.current);
+    nextRemoved.add(movie.tmdbId);
+    removedIdsRef.current = nextRemoved;
+    setRemovedIds(nextRemoved);
+    setReplacementNotice(null);
+
+    const excludedForQueue = new Set<number>([
+      selectedSeed.tmdbId,
+      ...(seedDetails ? [seedDetails.tmdbId] : []),
+      ...currentRecs.map((m) => m.tmdbId),
+      ...nextRemoved,
+    ]);
+
+    const { picked, remainingQueue } = pickReplacementFromQueue(
+      replacementQueueRef.current,
+      excludedForQueue,
+      { minReleaseYear, maxReleaseYear }
+    );
+
+    if (picked) {
+      replacementQueueRef.current = remainingQueue;
+      setReplacementQueue(remainingQueue);
+
+      const nextRecs = insertReplacementAtRemovedMovie(
+        recommendationsRef.current,
+        movie.tmdbId,
+        picked
+      );
+      recommendationsRef.current = nextRecs;
+      setRecommendations(nextRecs);
+
+      setRecentlyReplacedIds((prev) => {
+        const next = new Set(prev);
+        next.add(picked.tmdbId);
+        return next;
+      });
+
+      const record: RemovalRecord = {
+        id: swapId,
+        removedMovie: movie,
+        originalActiveIndex,
+        replacementTmdbId: picked.tmdbId,
+        replacementTitle: picked.title,
+        status: "replaced",
+      };
+      const nextHistory = [...removalHistoryRef.current, record];
+      removalHistoryRef.current = nextHistory;
+      setRemovalHistory(nextHistory);
+
+      if (remainingQueue.length <= 1) {
+        void handleTopUpReplacementQueue(capturedVersion);
+      }
+      return;
+    }
+
+    const pendingRecord: RemovalRecord = {
+      id: swapId,
+      removedMovie: movie,
+      originalActiveIndex,
+      replacementTmdbId: null,
+      replacementTitle: null,
+      status: "replacing",
+    };
+    const nextHistory = [...removalHistoryRef.current, pendingRecord];
+    removalHistoryRef.current = nextHistory;
+    setRemovalHistory(nextHistory);
+
+    const excludeTmdbIds = Array.from(
+      new Set([
+        selectedSeed.tmdbId,
+        ...(seedDetails ? [seedDetails.tmdbId] : []),
+        ...currentRecs.map((m) => m.tmdbId),
+        ...nextRemoved,
+        ...remainingQueue.map((m) => m.tmdbId),
+      ])
+    );
+    const excludeTitles = Array.from(
+      new Set([
+        selectedSeed.title,
+        ...(seedDetails ? [seedDetails.title] : []),
+        ...currentRecs.map((m) => m.title),
+        ...remainingQueue.map((m) => m.title),
+      ])
+    );
+    const activeKept = currentRecs.filter((m) => !nextRemoved.has(m.tmdbId));
+
+    try {
+      const fresh = await fetchFreshReplacements({
+        capturedVersion,
+        seedMovieId: selectedSeed.tmdbId,
+        seedTitle: selectedSeed.title,
+        activeKept,
+        excludeTmdbIds,
+        excludeTitles,
+      });
+
+      if (sessionVersionRef.current !== capturedVersion) return;
+
+      if (cancelledSwapIdsRef.current.has(swapId)) {
+        appendToReplacementQueue(fresh);
+        return;
+      }
+
+      if (fresh.length > 0) {
+        const [replacement, ...spares] = fresh;
+        setRecommendations((prev) => {
+          const next = insertReplacementAtRemovedMovie(
+            prev,
+            movie.tmdbId,
+            replacement
+          );
+          recommendationsRef.current = next;
+          return next;
+        });
+        appendToReplacementQueue(spares);
+        setRecentlyReplacedIds((prev) => {
+          const next = new Set(prev);
+          next.add(replacement.tmdbId);
+          return next;
+        });
+        setRemovalHistory((prev) => {
+          const next = prev.map((rec) =>
+            rec.id === swapId
+              ? {
+                  ...rec,
+                  replacementTmdbId: replacement.tmdbId,
+                  replacementTitle: replacement.title,
+                  status: "replaced" as const,
+                }
+              : rec
+          );
+          removalHistoryRef.current = next;
+          return next;
+        });
+      } else {
+        setRemovalHistory((prev) => {
+          const next = prev.map((rec) =>
+            rec.id === swapId ? { ...rec, status: "none" as const } : rec
+          );
+          removalHistoryRef.current = next;
+          return next;
+        });
+        setReplacementNotice(
+          "No additional movies matched your current filters — you can undo or widen your year range."
+        );
+      }
+    } catch (err) {
+      if (
+        sessionVersionRef.current !== capturedVersion ||
+        cancelledSwapIdsRef.current.has(swapId)
+      ) {
+        return;
+      }
+      setRemovalHistory((prev) => {
+        const next = prev.map((rec) =>
+          rec.id === swapId ? { ...rec, status: "none" as const } : rec
+        );
+        removalHistoryRef.current = next;
+        return next;
+      });
+      setReplacementNotice(
+        err instanceof Error
+          ? `Could not fetch a replacement: ${err.message} — you can undo anytime.`
+          : "Could not fetch a replacement right now — you can undo anytime."
+      );
+    }
+  }
+
+  function handleRevertRemoval(target: {
+    swapId?: string;
+    removedTmdbId?: number;
+  }) {
+    const history = removalHistoryRef.current;
+    const match = target.swapId
+      ? history.find((r) => r.id === target.swapId)
+      : [...history]
+          .reverse()
+          .find((r) => r.removedMovie.tmdbId === target.removedTmdbId);
+
+    if (match && match.status === "replacing") {
+      cancelledSwapIdsRef.current.add(match.id);
+    }
+
+    const result = revertRemovalTransition(
+      {
+        recommendations: recommendationsRef.current,
+        removedIds: removedIdsRef.current,
+        removalHistory: removalHistoryRef.current,
+        replacementQueue: replacementQueueRef.current,
+      },
+      target
+    );
+
+    recommendationsRef.current = result.recommendations;
+    removedIdsRef.current = result.removedIds;
+    removalHistoryRef.current = result.removalHistory;
+    replacementQueueRef.current = result.replacementQueue;
+
+    setRecommendations(result.recommendations);
+    setRemovedIds(result.removedIds);
+    setRemovalHistory(result.removalHistory);
+    setReplacementQueue(result.replacementQueue);
+    setReplacementNotice(null);
+
+    if (result.revertedRecord?.replacementTmdbId != null) {
+      const replId = result.revertedRecord.replacementTmdbId;
+      setRecentlyReplacedIds((prev) => {
+        if (!prev.has(replId)) return prev;
+        const next = new Set(prev);
+        next.delete(replId);
+        return next;
+      });
+    }
   }
 
   function moveActiveMovie(tmdbId: number, delta: number) {
@@ -568,6 +975,7 @@ export function AppShell({
     setIncludeSeed(Boolean(seedItem));
     setRecommendations(recItems);
     setRemovedIds(new Set());
+    resetReplacementState();
     setListTitle(detail.title);
     setListDescription(detail.description);
     setVibePrompt(detail.vibePrompt ?? "");
@@ -1046,8 +1454,7 @@ export function AppShell({
                             }
                             setShowCustomEraInputs(false);
                             const preset = ERA_PRESETS.find((p) => p.id === val);
-                            setMinReleaseYear(preset?.min ?? null);
-                            setMaxReleaseYear(preset?.max ?? null);
+                            updateYearBounds(preset?.min ?? null, preset?.max ?? null);
                           }}
                         >
                           {ERA_PRESETS.map((preset) => (
@@ -1072,7 +1479,10 @@ export function AppShell({
                               value={minReleaseYear ?? ""}
                               onChange={(e) => {
                                 const raw = e.target.value.trim();
-                                setMinReleaseYear(raw ? Math.trunc(Number(raw)) : null);
+                                updateYearBounds(
+                                  raw ? Math.trunc(Number(raw)) : null,
+                                  maxReleaseYear
+                                );
                               }}
                               placeholder="From"
                               aria-label="Minimum release year"
@@ -1086,7 +1496,10 @@ export function AppShell({
                               value={maxReleaseYear ?? ""}
                               onChange={(e) => {
                                 const raw = e.target.value.trim();
-                                setMaxReleaseYear(raw ? Math.trunc(Number(raw)) : null);
+                                updateYearBounds(
+                                  minReleaseYear,
+                                  raw ? Math.trunc(Number(raw)) : null
+                                );
                               }}
                               placeholder="To"
                               aria-label="Maximum release year"
@@ -1197,8 +1610,7 @@ export function AppShell({
                 minReleaseYear={minReleaseYear}
                 maxReleaseYear={maxReleaseYear}
                 onYearBoundsChange={(min, max) => {
-                  setMinReleaseYear(min);
-                  setMaxReleaseYear(max);
+                  updateYearBounds(min, max);
                   setShowCustomEraInputs(matchEraPresetId(min, max) === "custom");
                 }}
                 loadingFollowUp={loadingFollowUp}
@@ -1418,8 +1830,63 @@ export function AppShell({
                 </div>
 
                 <div className="section-label">
-                  Review your lineup · drag cards or use arrows to reorder
+                  Review your lineup · delete any pick for a fresh replacement · drag or use arrows to reorder
                 </div>
+
+                {removalHistory.length > 0 ? (
+                  (() => {
+                    const latest = removalHistory[removalHistory.length - 1];
+                    return (
+                      <div className="undo-swap-bar" role="status" aria-live="polite">
+                        <div className="undo-swap-text">
+                          {latest.status === "replacing" ? (
+                            <>
+                              <Loader2 size={14} className="spin" />
+                              <span>
+                                Removed <strong>&ldquo;{latest.removedMovie.title}&rdquo;</strong>{" "}
+                                — proposing a replacement…
+                              </span>
+                            </>
+                          ) : latest.status === "replaced" && latest.replacementTitle ? (
+                            <span>
+                              Replaced <strong>&ldquo;{latest.removedMovie.title}&rdquo;</strong>{" "}
+                              with <strong>&ldquo;{latest.replacementTitle}&rdquo;</strong>
+                            </span>
+                          ) : (
+                            <span>
+                              Removed <strong>&ldquo;{latest.removedMovie.title}&rdquo;</strong>
+                            </span>
+                          )}
+                          {removalHistory.length > 1 ? (
+                            <span className="undo-swap-count">
+                              {removalHistory.length} removed · click Undo to step back
+                            </span>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleRevertRemoval({ swapId: latest.id })}
+                        >
+                          <RotateCcw size={13} /> Undo
+                        </button>
+                      </div>
+                    );
+                  })()
+                ) : null}
+
+                {replacementNotice ? (
+                  <div className="notice-banner notice-info">
+                    <span>{replacementNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setReplacementNotice(null)}
+                      aria-label="Dismiss replacement notice"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                ) : null}
 
                 <div className="movie-grid">
                   {includeSeed && seedDetails?.imdbId ? (
@@ -1471,134 +1938,91 @@ export function AppShell({
                     </article>
                   ) : null}
 
-                  {activeRecommendations.map((movie, idx) => {
-                    const displayRank =
-                      (includeSeed && seedDetails?.imdbId ? 2 : 1) + idx;
-                    return (
-                      <article
-                        key={movie.tmdbId}
-                        draggable
-                        onDragStart={() => setDragIndex(idx)}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          if (dragOverIndex !== idx) setDragOverIndex(idx);
-                        }}
-                        onDragLeave={() => {
-                          if (dragOverIndex === idx) setDragOverIndex(null);
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          handleDrop(idx);
-                        }}
-                        onDragEnd={() => {
-                          setDragIndex(null);
-                          setDragOverIndex(null);
-                        }}
-                        className={`movie-card ${
-                          dragIndex === idx ? "dragging" : ""
-                        } ${dragOverIndex === idx ? "drag-over" : ""}`}
-                      >
-                        <div className="card-poster-wrap">
-                          {movie.posterUrl ? (
-                            <img
-                              src={movie.posterUrl}
-                              alt={movie.title}
-                              className="card-poster"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className="card-poster-placeholder">
-                              <Film size={28} />
+                  {(() => {
+                    const replacingByRemovedId = new Map<number, RemovalRecord>();
+                    for (const rec of removalHistory) {
+                      if (rec.status === "replacing") {
+                        replacingByRemovedId.set(rec.removedMovie.tmdbId, rec);
+                      }
+                    }
+                    const activeCountBefore = (includeSeed && seedDetails?.imdbId ? 2 : 1);
+                    let activeCursor = 0;
+
+                    return recommendations.map((movie) => {
+                      if (removedIds.has(movie.tmdbId)) {
+                        const pending = replacingByRemovedId.get(movie.tmdbId);
+                        if (!pending) return null;
+                        return (
+                          <article
+                            key={`replacing-${pending.id}`}
+                            className="movie-card replacing-card"
+                            aria-busy="true"
+                          >
+                            <div className="card-poster-wrap skeleton-shimmer" />
+                            <div className="card-body">
+                              <span className="card-tag">Finding Replacement</span>
+                              <h3 className="card-title">
+                                Replacing &ldquo;{pending.removedMovie.title}&rdquo;…
+                              </h3>
+                              <p className="card-reason">
+                                Proposing a new pick matching your preferences and year range.
+                              </p>
+                              <div className="card-footer">
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    fontSize: 11.5,
+                                    color: "var(--text-secondary)",
+                                  }}
+                                >
+                                  <Loader2 size={13} className="spin" /> Loading…
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() =>
+                                    handleRevertRemoval({ swapId: pending.id })
+                                  }
+                                >
+                                  <RotateCcw size={13} /> Undo
+                                </button>
+                              </div>
                             </div>
-                          )}
-                          <span className="card-rank">#{displayRank}</span>
-                          <div className="card-actions-overlay">
-                            <button
-                              type="button"
-                              className="icon-btn remove"
-                              onClick={() => toggleRemoveMovie(movie.tmdbId)}
-                              aria-label={`Remove ${movie.title}`}
-                              title="Remove from list"
-                            >
-                              <X size={15} />
-                            </button>
-                          </div>
-                          <div className="card-drag-hint" title="Drag to reorder">
-                            <GripVertical size={15} />
-                          </div>
-                        </div>
+                          </article>
+                        );
+                      }
 
-                        <div className="card-body">
-                          {movie.matchTag ? (
-                            <span className="card-tag">{movie.matchTag}</span>
-                          ) : null}
-                          <h3 className="card-title">{movie.title}</h3>
-                          <div className="card-sub">
-                            {movie.releaseYear || "TBA"}
-                            {movie.runtimeMinutes
-                              ? ` · ${movie.runtimeMinutes}m`
-                              : ""}
-                            {movie.genres[0] ? ` · ${movie.genres[0]}` : ""}
-                          </div>
-                          <RatingBadges
-                            imdbRating={movie.imdbRating}
-                            rtScore={movie.rtScore}
-                            metacriticScore={movie.metacriticScore}
-                            tmdbRating={movie.tmdbRating}
-                          />
-                          {movie.curatorReason ? (
-                            <p className="card-reason">{movie.curatorReason}</p>
-                          ) : null}
+                      const idx = activeCursor++;
+                      const displayRank = activeCountBefore + idx;
+                      const isReplacement = recentlyReplacedIds.has(movie.tmdbId);
 
-                          <div className="card-footer">
-                            <span
-                              style={{
-                                fontFamily: "var(--font-mono)",
-                                fontSize: 11,
-                                color: "var(--text-muted)",
-                              }}
-                            >
-                              {movie.imdbId}
-                            </span>
-                            <div className="reorder-pair">
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                disabled={idx === 0}
-                                onClick={() => moveActiveMovie(movie.tmdbId, -1)}
-                                aria-label={`Move ${movie.title} earlier`}
-                                title="Move earlier"
-                              >
-                                <ArrowLeft size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                disabled={idx === activeRecommendations.length - 1}
-                                onClick={() => moveActiveMovie(movie.tmdbId, 1)}
-                                aria-label={`Move ${movie.title} later`}
-                                title="Move later"
-                              >
-                                <ArrowRight size={13} />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-
-                {removedMovies.length > 0 ? (
-                  <>
-                    <div className="section-label">
-                      Removed picks ({removedMovies.length}) — click restore to add back
-                    </div>
-                    <div className="movie-grid">
-                      {removedMovies.map((movie) => (
+                      return (
                         <article
-                          key={`removed-${movie.tmdbId}`}
-                          className="movie-card removed"
+                          key={movie.tmdbId}
+                          draggable
+                          onDragStart={() => setDragIndex(idx)}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragOverIndex !== idx) setDragOverIndex(idx);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverIndex === idx) setDragOverIndex(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            handleDrop(idx);
+                          }}
+                          onDragEnd={() => {
+                            setDragIndex(null);
+                            setDragOverIndex(null);
+                          }}
+                          className={`movie-card ${
+                            isReplacement ? "is-replacement" : ""
+                          } ${dragIndex === idx ? "dragging" : ""} ${
+                            dragOverIndex === idx ? "drag-over" : ""
+                          }`}
                         >
                           <div className="card-poster-wrap">
                             {movie.posterUrl ? (
@@ -1610,28 +2034,155 @@ export function AppShell({
                               />
                             ) : (
                               <div className="card-poster-placeholder">
-                                <Film size={24} />
+                                <Film size={28} />
                               </div>
                             )}
+                            <span className="card-rank">#{displayRank}</span>
+                            {isReplacement ? (
+                              <span className="card-new-badge">New pick</span>
+                            ) : null}
+                            <div className="card-actions-overlay">
+                              <button
+                                type="button"
+                                className="icon-btn remove"
+                                onClick={() => handleDeleteAndReplace(movie, idx)}
+                                aria-label={`Delete ${movie.title} and propose replacement`}
+                                title="Delete & propose replacement"
+                              >
+                                <X size={15} />
+                              </button>
+                            </div>
+                            <div className="card-drag-hint" title="Drag to reorder">
+                              <GripVertical size={15} />
+                            </div>
                           </div>
+
                           <div className="card-body">
+                            {movie.matchTag ? (
+                              <span className="card-tag">{movie.matchTag}</span>
+                            ) : null}
                             <h3 className="card-title">{movie.title}</h3>
                             <div className="card-sub">
                               {movie.releaseYear || "TBA"}
+                              {movie.runtimeMinutes
+                                ? ` · ${movie.runtimeMinutes}m`
+                                : ""}
+                              {movie.genres[0] ? ` · ${movie.genres[0]}` : ""}
                             </div>
+                            <RatingBadges
+                              imdbRating={movie.imdbRating}
+                              rtScore={movie.rtScore}
+                              metacriticScore={movie.metacriticScore}
+                              tmdbRating={movie.tmdbRating}
+                            />
+                            {movie.curatorReason ? (
+                              <p className="card-reason">{movie.curatorReason}</p>
+                            ) : null}
+
                             <div className="card-footer">
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                style={{ width: "100%" }}
-                                onClick={() => toggleRemoveMovie(movie.tmdbId)}
+                              <span
+                                style={{
+                                  fontFamily: "var(--font-mono)",
+                                  fontSize: 11,
+                                  color: "var(--text-muted)",
+                                }}
                               >
-                                <RotateCcw size={13} /> Restore to List
-                              </button>
+                                {movie.imdbId}
+                              </span>
+                              <div className="reorder-pair">
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  disabled={idx === 0}
+                                  onClick={() => moveActiveMovie(movie.tmdbId, -1)}
+                                  aria-label={`Move ${movie.title} earlier`}
+                                  title="Move earlier"
+                                >
+                                  <ArrowLeft size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  disabled={idx === activeRecommendations.length - 1}
+                                  onClick={() => moveActiveMovie(movie.tmdbId, 1)}
+                                  aria-label={`Move ${movie.title} later`}
+                                  title="Move later"
+                                >
+                                  <ArrowRight size={13} />
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </article>
-                      ))}
+                      );
+                    });
+                  })()}
+                </div>
+
+                {removedMovies.length > 0 ? (
+                  <>
+                    <div className="section-label">
+                      Removed picks ({removedMovies.length}) — click revert to bring any title back
+                    </div>
+                    <div className="movie-grid">
+                      {removedMovies.map((movie) => {
+                        const swapRec = [...removalHistory]
+                          .reverse()
+                          .find((r) => r.removedMovie.tmdbId === movie.tmdbId);
+                        const hasActiveReplacement =
+                          swapRec?.replacementTmdbId != null &&
+                          swapRec.replacementTitle &&
+                          !removedIds.has(swapRec.replacementTmdbId) &&
+                          recommendations.some(
+                            (m) => m.tmdbId === swapRec.replacementTmdbId
+                          );
+                        return (
+                          <article
+                            key={`removed-${movie.tmdbId}`}
+                            className="movie-card removed"
+                          >
+                            <div className="card-poster-wrap">
+                              {movie.posterUrl ? (
+                                <img
+                                  src={movie.posterUrl}
+                                  alt={movie.title}
+                                  className="card-poster"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <div className="card-poster-placeholder">
+                                  <Film size={24} />
+                                </div>
+                              )}
+                            </div>
+                            <div className="card-body">
+                              <h3 className="card-title">{movie.title}</h3>
+                              <div className="card-sub">
+                                {movie.releaseYear || "TBA"}
+                              </div>
+                              {hasActiveReplacement ? (
+                                <div className="card-replaced-note">
+                                  Replaced by {swapRec.replacementTitle}
+                                </div>
+                              ) : null}
+                              <div className="card-footer">
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  style={{ width: "100%" }}
+                                  onClick={() =>
+                                    handleRevertRemoval({
+                                      removedTmdbId: movie.tmdbId,
+                                    })
+                                  }
+                                >
+                                  <RotateCcw size={13} /> Revert to List
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
                     </div>
                   </>
                 ) : null}
