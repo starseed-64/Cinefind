@@ -1146,7 +1146,6 @@ export function AppShell({
             />
             <div className="brand-text">
               <span className="brand-name">Cinephind</span>
-              <span className="brand-sub">Cinema Curator</span>
             </div>
           </button>
 
@@ -1317,8 +1316,7 @@ export function AppShell({
                   </h1>
                   <p className="hero-subtitle">
                     AI-powered discovery for Movies &amp; Documentaries with
-                    IMDb, Rotten Tomatoes, and Metacritic scores. Curate and
-                    sync straight to Nuvio.
+                    IMDb, Rotten Tomatoes, and Metacritic scores.
                   </p>
                 </>
               ) : null}
