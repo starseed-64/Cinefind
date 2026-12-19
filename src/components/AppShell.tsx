@@ -39,8 +39,9 @@ import { RatingBadges } from "./RatingBadges";
 import { MdblistPushModal } from "./MdblistPushModal";
 import { MyListsView } from "./MyListsView";
 import { NuvioSetupView } from "./NuvioSetupView";
-import { AiVaultModal, PROVIDER_CATALOG } from "./AiVaultModal";
+import { AiVaultModal } from "./AiVaultModal";
 import { GuidedInterviewPanel } from "./GuidedInterviewPanel";
+import { getPresetMeta } from "@/lib/ai-providers";
 
 type Tab = "curate" | "lists" | "setup";
 
@@ -691,7 +692,8 @@ export function AppShell({
                 <>
                   <Sparkles size={13} />
                   <span>
-                    {PROVIDER_CATALOG[aiStatus.provider ?? "google"].label}
+                    {aiStatus.activeLabel ||
+                      getPresetMeta(aiStatus.presetId, aiStatus.provider).shortLabel}
                   </span>
                 </>
               ) : aiStatus?.configured ? (
@@ -1112,7 +1114,7 @@ export function AppShell({
                     className="btn btn-secondary btn-sm"
                     onClick={() => setShowAiVault(true)}
                   >
-                    <KeyRound size={13} /> Connect Gemini / AI Key
+                    <KeyRound size={13} /> Connect AI API Key
                   </button>
                 ) : null}
               </div>

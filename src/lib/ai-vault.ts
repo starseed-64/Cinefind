@@ -6,7 +6,12 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { generateText, type LanguageModel } from "ai";
 import { getSupabaseServerClient } from "./supabase";
-import type { AiProviderId, AiVaultPublicStatus } from "./types";
+import { getPresetMeta } from "./ai-providers";
+import type {
+  AiConnectionSummary,
+  AiProviderId,
+  AiVaultPublicStatus,
+} from "./types";
 
 const OWNER_COOKIE_NAME = "cinephind_owner";
 const OWNER_COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
@@ -21,6 +26,20 @@ interface RawAiVaultRow {
   owner_pin_hash: string;
   require_pin_for_ai: boolean;
   session_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface RawAiConnectionRow {
+  id: string;
+  label: string;
+  provider: AiProviderId;
+  preset_id: string;
+  model: string;
+  base_url: string | null;
+  encrypted_key: string;
+  key_hint: string;
+  is_active: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -87,13 +106,37 @@ export function makeKeyHint(apiKey: string): string {
   return `••••${clean.slice(-4)}`;
 }
 
-export function sanitizeAiError(rawMessage: string): string {
-  return rawMessage
+export function sanitizeAiError(rawMessage: string, explicitKey?: string): string {
+  let msg = rawMessage;
+  if (explicitKey && explicitKey.trim().length >= 6) {
+    msg = msg.split(explicitKey.trim()).join("[REDACTED_KEY]");
+  }
+  return msg
     .replace(/AIza[A-Za-z0-9_-]{20,}/g, "[REDACTED_KEY]")
     .replace(/sk-[A-Za-z0-9_-]{16,}/g, "[REDACTED_KEY]")
+    .replace(/gsk_[A-Za-z0-9_-]{16,}/g, "[REDACTED_KEY]")
+    .replace(/xai-[A-Za-z0-9_-]{16,}/g, "[REDACTED_KEY]")
+    .replace(/pplx-[A-Za-z0-9_-]{16,}/g, "[REDACTED_KEY]")
+    .replace(/tgp_v1_[A-Za-z0-9_-]{12,}/g, "[REDACTED_KEY]")
+    .replace(/fw_[A-Za-z0-9_-]{12,}/g, "[REDACTED_KEY]")
     .replace(/([?&](?:key|api_key|apikey)=)[^&\s]+/gi, "$1[REDACTED]")
     .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1[REDACTED]")
-    .slice(0, 260);
+    .slice(0, 280);
+}
+
+function normalizeBaseUrl(raw?: string | null): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Base URL must be a valid http:// or https:// URL.");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Base URL must start with https:// or http://.");
+  }
+  return trimmed.replace(/\/+$/, "");
 }
 
 function signCookieToken(sessionVersion: number): string {
@@ -168,6 +211,34 @@ async function getRawAiVaultRow(): Promise<RawAiVaultRow | null> {
   return (data as RawAiVaultRow | null) ?? null;
 }
 
+async function getRawAiConnections(): Promise<RawAiConnectionRow[]> {
+  const sb = getSupabaseServerClient();
+  const { data, error } = await sb
+    .from("ai_connections")
+    .select("*")
+    .order("is_active", { ascending: false })
+    .order("updated_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`Failed to read AI connections: ${error.message}`);
+  }
+  return (data as RawAiConnectionRow[]) ?? [];
+}
+
+function toConnectionSummary(row: RawAiConnectionRow): AiConnectionSummary {
+  return {
+    id: row.id,
+    label: row.label,
+    provider: row.provider,
+    presetId: row.preset_id,
+    model: row.model,
+    baseUrl: row.base_url,
+    keyHint: row.key_hint,
+    isActive: row.is_active,
+    updatedAt: row.updated_at,
+  };
+}
+
 export async function isOwnerUnlockedForRow(
   row: RawAiVaultRow | null
 ): Promise<boolean> {
@@ -177,36 +248,56 @@ export async function isOwnerUnlockedForRow(
   return verifyCookieToken(cookieVal, row.session_version);
 }
 
-export async function getPublicAiStatus(): Promise<AiVaultPublicStatus> {
-  const row = await getRawAiVaultRow();
-  if (!row) {
+function buildPublicStatus(
+  vaultRow: RawAiVaultRow | null,
+  connections: RawAiConnectionRow[],
+  unlocked: boolean
+): AiVaultPublicStatus {
+  if (!vaultRow || connections.length === 0) {
     return {
       configured: false,
       unlocked: false,
       canUseAi: false,
+      activeConnectionId: null,
+      activeLabel: null,
       provider: null,
+      presetId: null,
       model: null,
       baseUrl: null,
       keyHint: null,
-      requirePinForAi: true,
+      requirePinForAi: vaultRow?.require_pin_for_ai ?? true,
       updatedAt: null,
+      connections: [],
     };
   }
 
-  const unlocked = await isOwnerUnlockedForRow(row);
-  const canUseAi = unlocked || !row.require_pin_for_ai;
+  const active = connections.find((c) => c.is_active) ?? connections[0];
+  const canUseAi = unlocked || !vaultRow.require_pin_for_ai;
 
   return {
     configured: true,
     unlocked,
     canUseAi,
-    provider: row.provider,
-    model: row.model,
-    baseUrl: unlocked ? row.base_url : null,
-    keyHint: unlocked ? row.key_hint : null,
-    requirePinForAi: row.require_pin_for_ai,
-    updatedAt: unlocked ? row.updated_at : null,
+    activeConnectionId: unlocked ? active.id : null,
+    activeLabel: active.label,
+    provider: active.provider,
+    presetId: active.preset_id,
+    model: active.model,
+    baseUrl: unlocked ? active.base_url : null,
+    keyHint: unlocked ? active.key_hint : null,
+    requirePinForAi: vaultRow.require_pin_for_ai,
+    updatedAt: unlocked ? active.updated_at : null,
+    connections: unlocked ? connections.map(toConnectionSummary) : [],
   };
+}
+
+export async function getPublicAiStatus(): Promise<AiVaultPublicStatus> {
+  const [vaultRow, connections] = await Promise.all([
+    getRawAiVaultRow(),
+    getRawAiConnections(),
+  ]);
+  const unlocked = await isOwnerUnlockedForRow(vaultRow);
+  return buildPublicStatus(vaultRow, connections, unlocked);
 }
 
 export function buildLanguageModel(
@@ -215,23 +306,33 @@ export function buildLanguageModel(
   apiKey: string,
   baseUrl?: string | null
 ): LanguageModel {
+  const cleanBase = baseUrl?.trim() || undefined;
   switch (provider) {
     case "google": {
-      const google = createGoogleGenerativeAI({ apiKey });
+      const google = createGoogleGenerativeAI({
+        apiKey,
+        ...(cleanBase ? { baseURL: cleanBase } : {}),
+      });
       return google(modelId);
     }
     case "openai": {
-      const openai = createOpenAI({ apiKey });
+      const openai = createOpenAI({
+        apiKey,
+        ...(cleanBase ? { baseURL: cleanBase } : {}),
+      });
       return openai(modelId);
     }
     case "anthropic": {
-      const anthropic = createAnthropic({ apiKey });
+      const anthropic = createAnthropic({
+        apiKey,
+        ...(cleanBase ? { baseURL: cleanBase } : {}),
+      });
       return anthropic(modelId);
     }
     case "openai-compatible": {
       const compat = createOpenAI({
-        apiKey,
-        baseURL: baseUrl?.trim() || undefined,
+        apiKey: apiKey || "ollama",
+        baseURL: cleanBase,
       });
       return compat.chat(modelId);
     }
@@ -254,17 +355,39 @@ export async function testProviderConnection(params: {
     await generateText({
       model,
       prompt: "Reply with the single word: OK",
-      maxOutputTokens: 16,
+      maxOutputTokens: 20,
     });
   } catch (err) {
     const msg = sanitizeAiError(
-      err instanceof Error ? err.message : "Connection test failed"
+      err instanceof Error ? err.message : "Connection test failed",
+      params.apiKey
     );
     throw new Error(`AI provider rejected the credentials or model: ${msg}`);
   }
 }
 
+async function syncVaultMirrorFromActive(
+  vaultRow: RawAiVaultRow,
+  active: RawAiConnectionRow
+): Promise<void> {
+  const sb = getSupabaseServerClient();
+  await sb
+    .from("ai_vault")
+    .update({
+      provider: active.provider,
+      model: active.model,
+      base_url: active.base_url,
+      encrypted_key: active.encrypted_key,
+      key_hint: active.key_hint,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", vaultRow.id);
+}
+
 export async function saveAiVaultConfig(input: {
+  connectionId?: string;
+  label?: string;
+  presetId?: string;
   provider: AiProviderId;
   model: string;
   baseUrl?: string | null;
@@ -274,17 +397,38 @@ export async function saveAiVaultConfig(input: {
   requirePinForAi?: boolean;
   verifyConnection?: boolean;
 }): Promise<{ status: AiVaultPublicStatus; sessionVersion: number }> {
-  const existing = await getRawAiVaultRow();
-  const alreadyUnlocked = await isOwnerUnlockedForRow(existing);
+  const sb = getSupabaseServerClient();
+  const [existingVault, existingConnections] = await Promise.all([
+    getRawAiVaultRow(),
+    getRawAiConnections(),
+  ]);
+  const alreadyUnlocked = await isOwnerUnlockedForRow(existingVault);
 
-  if (existing) {
+  if (existingVault) {
     const pinOk =
       Boolean(input.currentPin) &&
-      verifyPin(input.currentPin!, existing.owner_pin_hash);
+      verifyPin(input.currentPin!, existingVault.owner_pin_hash);
     if (!alreadyUnlocked && !pinOk) {
       throw new Error("OWNER_AUTH_REQUIRED");
     }
   }
+
+  const presetMeta = getPresetMeta(input.presetId, input.provider);
+  const cleanModel = input.model.trim();
+  if (!cleanModel) {
+    throw new Error("Enter or choose a model ID.");
+  }
+
+  const cleanBaseUrl = normalizeBaseUrl(
+    input.baseUrl ?? presetMeta.defaultBaseUrl
+  );
+  if (input.provider === "openai-compatible" && !cleanBaseUrl) {
+    throw new Error("Enter the Base URL for your OpenAI-compatible API.");
+  }
+
+  const targetExisting = input.connectionId
+    ? existingConnections.find((c) => c.id === input.connectionId)
+    : undefined;
 
   let plaintextKey: string;
   let encryptedKey: string;
@@ -294,10 +438,14 @@ export async function saveAiVaultConfig(input: {
     plaintextKey = input.apiKey.trim();
     encryptedKey = encryptApiKey(plaintextKey);
     keyHint = makeKeyHint(plaintextKey);
-  } else if (existing) {
-    plaintextKey = decryptApiKey(existing.encrypted_key);
-    encryptedKey = existing.encrypted_key;
-    keyHint = existing.key_hint;
+  } else if (targetExisting) {
+    plaintextKey = decryptApiKey(targetExisting.encrypted_key);
+    encryptedKey = targetExisting.encrypted_key;
+    keyHint = targetExisting.key_hint;
+  } else if (presetMeta.keyOptional) {
+    plaintextKey = "ollama";
+    encryptedKey = encryptApiKey(plaintextKey);
+    keyHint = "local";
   } else {
     throw new Error("An AI API key is required.");
   }
@@ -305,113 +453,239 @@ export async function saveAiVaultConfig(input: {
   if (input.verifyConnection !== false) {
     await testProviderConnection({
       provider: input.provider,
-      model: input.model.trim(),
+      model: cleanModel,
       apiKey: plaintextKey,
-      baseUrl: input.baseUrl,
+      baseUrl: cleanBaseUrl,
     });
   }
 
   let ownerPinHash: string;
-  let sessionVersion = existing?.session_version ?? 1;
+  let sessionVersion = existingVault?.session_version ?? 1;
 
   if (input.ownerPin && input.ownerPin.trim()) {
     if (input.ownerPin.trim().length < 4) {
       throw new Error("Owner PIN must be at least 4 characters.");
     }
     ownerPinHash = hashPin(input.ownerPin.trim());
-    if (existing) {
-      sessionVersion = existing.session_version + 1;
+    if (existingVault) {
+      sessionVersion = existingVault.session_version + 1;
     }
-  } else if (existing) {
-    ownerPinHash = existing.owner_pin_hash;
+  } else if (existingVault) {
+    ownerPinHash = existingVault.owner_pin_hash;
   } else {
     throw new Error(
-      "Please set an Owner PIN (at least 4 characters) to protect your API key."
+      "Please set an Owner PIN (at least 4 characters) to protect your API keys."
     );
   }
 
   const requirePinForAi =
     typeof input.requirePinForAi === "boolean"
       ? input.requirePinForAi
-      : (existing?.require_pin_for_ai ?? true);
+      : (existingVault?.require_pin_for_ai ?? true);
 
-  const sb = getSupabaseServerClient();
-  const { data, error } = await sb
-    .from("ai_vault")
-    .upsert(
-      {
-        id: 1,
-        provider: input.provider,
-        model: input.model.trim(),
-        base_url:
-          input.provider === "openai-compatible"
-            ? input.baseUrl?.trim() || null
-            : null,
-        encrypted_key: encryptedKey,
-        key_hint: keyHint,
-        owner_pin_hash: ownerPinHash,
-        require_pin_for_ai: requirePinForAi,
-        session_version: sessionVersion,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "id" }
-    )
-    .select("*")
-    .single();
+  const cleanLabel =
+    input.label?.trim() || targetExisting?.label || presetMeta.label;
+  const nowIso = new Date().toISOString();
 
-  if (error || !data) {
-    throw new Error(`Failed to save AI configuration: ${error?.message ?? "unknown"}`);
+  // Deactivate previous active connections so the newly saved/edited connection becomes active
+  if (existingConnections.length > 0) {
+    await sb
+      .from("ai_connections")
+      .update({ is_active: false })
+      .neq("id", targetExisting?.id ?? "00000000-0000-0000-0000-000000000000");
   }
 
-  const saved = data as RawAiVaultRow;
-  return {
-    sessionVersion: saved.session_version,
-    status: {
-      configured: true,
-      unlocked: true,
-      canUseAi: true,
-      provider: saved.provider,
-      model: saved.model,
-      baseUrl: saved.base_url,
-      keyHint: saved.key_hint,
-      requirePinForAi: saved.require_pin_for_ai,
-      updatedAt: saved.updated_at,
+  let savedConnection: RawAiConnectionRow;
+
+  if (targetExisting) {
+    const { data, error } = await sb
+      .from("ai_connections")
+      .update({
+        label: cleanLabel,
+        provider: input.provider,
+        preset_id: presetMeta.id,
+        model: cleanModel,
+        base_url: cleanBaseUrl,
+        encrypted_key: encryptedKey,
+        key_hint: keyHint,
+        is_active: true,
+        updated_at: nowIso,
+      })
+      .eq("id", targetExisting.id)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      throw new Error(`Failed to update AI connection: ${error?.message ?? "unknown"}`);
+    }
+    savedConnection = data as RawAiConnectionRow;
+  } else {
+    const { data, error } = await sb
+      .from("ai_connections")
+      .insert({
+        label: cleanLabel,
+        provider: input.provider,
+        preset_id: presetMeta.id,
+        model: cleanModel,
+        base_url: cleanBaseUrl,
+        encrypted_key: encryptedKey,
+        key_hint: keyHint,
+        is_active: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      })
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      throw new Error(`Failed to save AI connection: ${error?.message ?? "unknown"}`);
+    }
+    savedConnection = data as RawAiConnectionRow;
+  }
+
+  const { error: vaultErr } = await sb.from("ai_vault").upsert(
+    {
+      id: 1,
+      provider: savedConnection.provider,
+      model: savedConnection.model,
+      base_url: savedConnection.base_url,
+      encrypted_key: savedConnection.encrypted_key,
+      key_hint: savedConnection.key_hint,
+      owner_pin_hash: ownerPinHash,
+      require_pin_for_ai: requirePinForAi,
+      session_version: sessionVersion,
+      updated_at: nowIso,
     },
+    { onConflict: "id" }
+  );
+
+  if (vaultErr) {
+    throw new Error(`Failed to save AI vault state: ${vaultErr.message}`);
+  }
+
+  const updatedVault = await getRawAiVaultRow();
+  const updatedConnections = await getRawAiConnections();
+
+  return {
+    sessionVersion,
+    status: buildPublicStatus(updatedVault, updatedConnections, true),
+  };
+}
+
+export async function activateAiConnection(input: {
+  connectionId?: string;
+  requirePinForAi?: boolean;
+  ownerPin?: string;
+  currentPin?: string;
+}): Promise<{ status: AiVaultPublicStatus; sessionVersion: number }> {
+  const sb = getSupabaseServerClient();
+  const [vaultRow, connections] = await Promise.all([
+    getRawAiVaultRow(),
+    getRawAiConnections(),
+  ]);
+
+  if (!vaultRow || connections.length === 0) {
+    throw new Error("No AI connections saved yet.");
+  }
+
+  const unlocked = await isOwnerUnlockedForRow(vaultRow);
+  const pinOk =
+    Boolean(input.currentPin) &&
+    verifyPin(input.currentPin!, vaultRow.owner_pin_hash);
+  if (!unlocked && !pinOk) {
+    throw new Error("OWNER_AUTH_REQUIRED");
+  }
+
+  const nowIso = new Date().toISOString();
+  let active = connections.find((c) => c.is_active) ?? connections[0];
+
+  if (input.connectionId) {
+    const target = connections.find((c) => c.id === input.connectionId);
+    if (!target) {
+      throw new Error("AI connection not found.");
+    }
+    await sb
+      .from("ai_connections")
+      .update({ is_active: false })
+      .neq("id", target.id);
+    const { data, error } = await sb
+      .from("ai_connections")
+      .update({ is_active: true, updated_at: nowIso })
+      .eq("id", target.id)
+      .select("*")
+      .single();
+    if (error || !data) {
+      throw new Error(`Failed to switch AI connection: ${error?.message ?? "unknown"}`);
+    }
+    active = data as RawAiConnectionRow;
+  }
+
+  let sessionVersion = vaultRow.session_version;
+  let ownerPinHash = vaultRow.owner_pin_hash;
+  if (input.ownerPin && input.ownerPin.trim()) {
+    if (input.ownerPin.trim().length < 4) {
+      throw new Error("Owner PIN must be at least 4 characters.");
+    }
+    ownerPinHash = hashPin(input.ownerPin.trim());
+    sessionVersion = vaultRow.session_version + 1;
+  }
+
+  const requirePinForAi =
+    typeof input.requirePinForAi === "boolean"
+      ? input.requirePinForAi
+      : vaultRow.require_pin_for_ai;
+
+  await sb
+    .from("ai_vault")
+    .update({
+      provider: active.provider,
+      model: active.model,
+      base_url: active.base_url,
+      encrypted_key: active.encrypted_key,
+      key_hint: active.key_hint,
+      owner_pin_hash: ownerPinHash,
+      require_pin_for_ai: requirePinForAi,
+      session_version: sessionVersion,
+      updated_at: nowIso,
+    })
+    .eq("id", 1);
+
+  const [updatedVault, updatedConnections] = await Promise.all([
+    getRawAiVaultRow(),
+    getRawAiConnections(),
+  ]);
+
+  return {
+    sessionVersion,
+    status: buildPublicStatus(updatedVault, updatedConnections, true),
   };
 }
 
 export async function verifyAndUnlockVault(
   pin: string
 ): Promise<{ ok: boolean; status: AiVaultPublicStatus; sessionVersion?: number }> {
-  const row = await getRawAiVaultRow();
-  if (!row) {
+  const [vaultRow, connections] = await Promise.all([
+    getRawAiVaultRow(),
+    getRawAiConnections(),
+  ]);
+  if (!vaultRow || connections.length === 0) {
     return {
       ok: false,
-      status: await getPublicAiStatus(),
+      status: buildPublicStatus(vaultRow, connections, false),
     };
   }
-  const match = verifyPin(pin.trim(), row.owner_pin_hash);
+  const match = verifyPin(pin.trim(), vaultRow.owner_pin_hash);
   if (!match) {
     return {
       ok: false,
-      status: await getPublicAiStatus(),
+      status: buildPublicStatus(vaultRow, connections, false),
     };
   }
 
   return {
     ok: true,
-    sessionVersion: row.session_version,
-    status: {
-      configured: true,
-      unlocked: true,
-      canUseAi: true,
-      provider: row.provider,
-      model: row.model,
-      baseUrl: row.base_url,
-      keyHint: row.key_hint,
-      requirePinForAi: row.require_pin_for_ai,
-      updatedAt: row.updated_at,
-    },
+    sessionVersion: vaultRow.session_version,
+    status: buildPublicStatus(vaultRow, connections, true),
   };
 }
 
@@ -431,20 +705,79 @@ export async function revokeVaultSessions(): Promise<void> {
     .eq("id", 1);
 }
 
-export async function deleteAiVaultConfig(pin?: string): Promise<void> {
-  const row = await getRawAiVaultRow();
-  if (!row) return;
-  const unlocked = await isOwnerUnlockedForRow(row);
-  const pinOk = Boolean(pin) && verifyPin(pin!.trim(), row.owner_pin_hash);
+export async function deleteAiVaultConfig(opts?: {
+  connectionId?: string;
+  pin?: string;
+}): Promise<{ clearedAll: boolean; status: AiVaultPublicStatus }> {
+  const sb = getSupabaseServerClient();
+  const vaultRow = await getRawAiVaultRow();
+
+  if (!vaultRow) {
+    return {
+      clearedAll: true,
+      status: buildPublicStatus(null, [], false),
+    };
+  }
+
+  const unlocked = await isOwnerUnlockedForRow(vaultRow);
+  const pinOk =
+    Boolean(opts?.pin) && verifyPin(opts!.pin!.trim(), vaultRow.owner_pin_hash);
   if (!unlocked && !pinOk) {
     throw new Error("OWNER_AUTH_REQUIRED");
   }
 
-  const sb = getSupabaseServerClient();
+  if (opts?.connectionId) {
+    const { error } = await sb
+      .from("ai_connections")
+      .delete()
+      .eq("id", opts.connectionId);
+    if (error) {
+      throw new Error(`Failed to remove AI connection: ${error.message}`);
+    }
+
+    const remaining = await getRawAiConnections();
+    if (remaining.length === 0) {
+      await sb.from("ai_vault").delete().eq("id", 1);
+      return {
+        clearedAll: true,
+        status: buildPublicStatus(null, [], false),
+      };
+    }
+
+    let active = remaining.find((c) => c.is_active);
+    if (!active) {
+      active = remaining[0];
+      await sb
+        .from("ai_connections")
+        .update({ is_active: true })
+        .eq("id", active.id);
+      active.is_active = true;
+    }
+
+    await syncVaultMirrorFromActive(vaultRow, active);
+    const [updatedVault, updatedConnections] = await Promise.all([
+      getRawAiVaultRow(),
+      getRawAiConnections(),
+    ]);
+    return {
+      clearedAll: false,
+      status: buildPublicStatus(updatedVault, updatedConnections, true),
+    };
+  }
+
+  // Delete all connections and vault lock
+  await sb
+    .from("ai_connections")
+    .delete()
+    .neq("id", "00000000-0000-0000-0000-000000000000");
   const { error } = await sb.from("ai_vault").delete().eq("id", 1);
   if (error) {
     throw new Error(`Failed to remove AI key: ${error.message}`);
   }
+  return {
+    clearedAll: true,
+    status: buildPublicStatus(null, [], false),
+  };
 }
 
 export type ResolvedAiHandle =
@@ -452,11 +785,16 @@ export type ResolvedAiHandle =
       state: "ready";
       model: LanguageModel;
       provider: AiProviderId;
+      presetId: string;
+      label: string;
       modelId: string;
+      apiKey: string;
     }
   | {
       state: "locked";
       provider: AiProviderId;
+      presetId: string;
+      label: string;
       modelId: string;
     }
   | {
@@ -464,32 +802,43 @@ export type ResolvedAiHandle =
     };
 
 export async function resolveConfiguredAiModel(): Promise<ResolvedAiHandle> {
-  const row = await getRawAiVaultRow();
-  if (!row) {
+  const [vaultRow, connections] = await Promise.all([
+    getRawAiVaultRow(),
+    getRawAiConnections(),
+  ]);
+
+  if (!vaultRow || connections.length === 0) {
     return { state: "unconfigured" };
   }
 
-  const unlocked = await isOwnerUnlockedForRow(row);
-  if (row.require_pin_for_ai && !unlocked) {
+  const active = connections.find((c) => c.is_active) ?? connections[0];
+  const unlocked = await isOwnerUnlockedForRow(vaultRow);
+
+  if (vaultRow.require_pin_for_ai && !unlocked) {
     return {
       state: "locked",
-      provider: row.provider,
-      modelId: row.model,
+      provider: active.provider,
+      presetId: active.preset_id,
+      label: active.label,
+      modelId: active.model,
     };
   }
 
-  const plaintextKey = decryptApiKey(row.encrypted_key);
+  const plaintextKey = decryptApiKey(active.encrypted_key);
   const model = buildLanguageModel(
-    row.provider,
-    row.model,
+    active.provider,
+    active.model,
     plaintextKey,
-    row.base_url
+    active.base_url
   );
 
   return {
     state: "ready",
     model,
-    provider: row.provider,
-    modelId: row.model,
+    provider: active.provider,
+    presetId: active.preset_id,
+    label: active.label,
+    modelId: active.model,
+    apiKey: plaintextKey,
   };
 }

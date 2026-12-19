@@ -2119,4 +2119,139 @@ img {
   border-top: 1px solid var(--border-subtle);
 }
 
+.ai-vault-modal {
+  width: min(100%, 640px);
+  max-height: 90vh;
+  overflow: hidden;
+  padding: 22px 24px 18px;
+  gap: 14px;
+}
 
+.modal-scroll-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 4px;
+  min-height: 0;
+}
+
+.provider-grid-compact {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (max-width: 560px) {
+  .provider-grid-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.provider-grid-compact .provider-chip {
+  padding: 8px 8px;
+  font-size: 12.5px;
+}
+
+.saved-connections-box {
+  background: rgba(11, 11, 13, 0.52);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.saved-connections-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.saved-connections-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.saved-conn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.saved-conn-row.active {
+  border-color: rgba(83, 184, 118, 0.45);
+  background: rgba(83, 184, 118, 0.08);
+}
+
+.saved-conn-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.saved-conn-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.saved-conn-meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saved-conn-meta code {
+  font-family: var(--font-mono);
+}
+
+.conn-active-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(83, 184, 118, 0.16);
+  color: #9ae4b3;
+  border: 1px solid rgba(83, 184, 118, 0.35);
+}
+
+.saved-conn-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.inline-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-amber);
+  cursor: pointer;
+}
+
+.inline-link-btn:hover {
+  text-decoration: underline;
+}

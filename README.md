@@ -80,16 +80,16 @@ Copy your private HTTPS addon URL, rename your addon display name, toggle **RPDB
 
 <br />
 
-- **Encrypted BYOK AI Key Vault (Owner PIN Lock)** — Connect your own **Google Gemini**, **OpenAI**, **Anthropic**, or OpenAI-compatible API key directly in the app. Keys are encrypted server-side with **AES-256-GCM**, gated by your **Owner PIN** (`scrypt` + signed `HttpOnly` session cookie), and never returned to the browser or exposed to visitors.
+- **Multi-Provider Encrypted AI Vault (Owner PIN Lock)** — Connect **Google Gemini**, **Anthropic Claude**, **OpenAI**, **OpenRouter**, **Groq**, **xAI (Grok)**, **DeepSeek**, **Mistral**, **Perplexity**, **Together AI**, **Fireworks**, **Ollama / Local**, or **any custom AI API** (with custom model IDs & base URLs) side-by-side and switch with one click. Keys are encrypted server-side with **AES-256-GCM**, gated by your **Owner PIN** (`scrypt` + signed `HttpOnly` session cookie), and never returned to the browser or exposed to visitors.
 - **Guided AI Discovery Q&A** — When AI is connected, Cinephind asks focused tailoring questions (e.g. courtroom tension vs. espionage craft, pacing, tone, era) with an optional follow-up round to pinpoint exactly the style of films you want.
-- **Hybrid Recommendation Engine** — Powered by your connected LLM (or **Vercel AI Gateway**) via AI SDK v7, with an automatic multi-signal **Cinephind Smart Engine** fallback combining TMDB recommendations, keywords, director filmography, and acclaimed genre matches.
+- **Hybrid Recommendation Engine** — Powered by your connected LLM (or **Vercel AI Gateway**) via AI SDK v7 with automatic JSON fallback for reasoning & open-weight models, plus a multi-signal **Cinephind Smart Engine** fallback combining TMDB recommendations, keywords, director filmography, and acclaimed genre matches.
 - **Verified IMDb & Critic Ratings** — Every film is resolved against TMDB for a valid IMDb ID (`tt...`) and enriched with **IMDb**, **Rotten Tomatoes**, **Metacritic**, and **TMDB** scores via OMDb.
 - **Full Pre-Publish & Post-Publish Studio** — Rename lists, add notes, **Refine Lineup** with natural language prompts, keep/remove/restore movies, drag-and-drop or click arrows to reorder, include or exclude the seed movie, manually add films, generate extra unique picks, or reload any saved list back into the Studio to edit.
 - **Native Nuvio / Stremio Addon Protocol** — Built-in `/addon/<token>/manifest.json` and `/addon/<token>/catalog/movie/<id>.json` endpoints with CORS enabled and no login wall so your Nvidia Shield can reach them 24/7 over HTTPS.
 - **Auto-Updating "Latest Curated List" Row** — Saving a new list updates the `Latest Curated List` row in Nuvio immediately without reinstalling the addon.
 - **Optional RPDB Rating Posters** — Toggle posters with embedded IMDb/RT score badges via RatingPosterDB with automatic TMDB fallback.
 - **MDBList Sync** — Push any approved list directly to your **MDBList Watchlist** or any existing **MDBList static list**.
-- **Row-Level Secured Supabase Database** — Postgres tables (`movie_lists`, `movie_list_items`, `ai_vault`, `app_settings`) protected with RLS and a server-only secret header (`x-app-secret`) so direct anonymous reads return empty results.
+- **Row-Level Secured Supabase Database** — Postgres tables (`movie_lists`, `movie_list_items`, `ai_vault`, `ai_connections`, `app_settings`) protected with RLS and a server-only secret header (`x-app-secret`) so direct anonymous reads return empty results.
 
 <br />
 
@@ -101,9 +101,9 @@ Copy your private HTTPS addon URL, rename your addon display name, toggle **RPDB
 
 <br />
 
-### 1. Connect AI (Optional) & Pick a Seed Movie
+### 1. Connect Any AI API (Optional) & Pick a Seed Movie
 
-Click **Connect AI** in the top bar to store your Gemini, OpenAI, or Anthropic API key inside the PIN-protected Encrypted AI Vault — or start straight away with the built-in Smart Engine. Search for any movie or click one of the five featured classic posters to begin.
+Click **Connect AI** in the top bar to save one or more AI APIs (**Gemini, Claude, OpenAI, OpenRouter, Groq, Grok, DeepSeek, Mistral, Perplexity, Together, Fireworks, Ollama, or any custom endpoint**) inside your PIN-protected Encrypted AI Vault — or start straight away with the built-in Smart Engine. Search for any movie or click one of the five featured classic posters to begin.
 
 <br />
 
@@ -170,7 +170,7 @@ You only need to install the Cinephind addon once:
 
 <br />
 
-## Connecting Your AI Key (Encrypted Vault or Vercel AI Gateway)
+## Connecting Your AI Keys (Encrypted Vault or Vercel AI Gateway)
 
 <br />
 
@@ -180,10 +180,12 @@ To unlock **Guided AI Discovery Q&A** and deep LLM curation:
 
 <br />
 
-1. Click **Connect AI** in the top navigation bar (or **Connect AI API Key** on the **Nuvio Setup** tab).
-2. Choose your provider (**Google Gemini**, **OpenAI**, **Anthropic**, or **OpenAI-Compatible**), select a model, paste your API key, and set an **Owner PIN**.
-3. Cinephind verifies your key, encrypts it with **AES-256-GCM** using `APP_DB_SECRET`, and stores only the ciphertext in Supabase — visitors cannot read your key, unlock your vault, or spend your quota without your PIN.
-4. *(Optional alternative)* You can also activate **Vercel AI Gateway** credits on your team for automatic gateway fallback via `AI_GATEWAY_MODEL` (`google/gemini-2.5-flash` by default).
+1. Click **Connect AI** in the top navigation bar (or **Connect AI API** on the **Nuvio Setup** tab).
+2. Pick any provider (**Google Gemini**, **Anthropic Claude**, **OpenAI**, **OpenRouter**, **Groq**, **xAI (Grok)**, **DeepSeek**, **Mistral**, **Perplexity**, **Together AI**, **Fireworks AI**, **Ollama / Local**, or **Any Custom API** with selectable protocol & base URL).
+3. Choose a preset model or enter any **Custom Model ID**, paste your API key, and set an **Owner PIN**.
+4. Cinephind verifies your key, encrypts it with **AES-256-GCM** using `APP_DB_SECRET`, and stores only the ciphertext in Supabase — visitors cannot read your keys, unlock your vault, or spend your quota without your PIN.
+5. Save as many AI APIs as you want and click **Use** anytime to switch your active model.
+6. *(Optional alternative)* You can also activate **Vercel AI Gateway** credits on your team for automatic gateway fallback via `AI_GATEWAY_MODEL` (`google/gemini-2.5-flash` by default).
 
 <br />
 
@@ -198,7 +200,7 @@ To unlock **Guided AI Discovery Q&A** and deep LLM curation:
 | Layer | Technology |
 | --- | --- |
 | **Framework** | Next.js 16 (App Router, TypeScript, Vanilla CSS) |
-| **AI & Curation** | Vercel AI SDK v7 (BYOK Gemini / OpenAI / Anthropic + Vercel AI Gateway) + TMDB Smart Engine |
+| **AI & Curation** | Vercel AI SDK v7 (Multi-provider BYOK: Gemini, Claude, OpenAI, OpenRouter, Groq, xAI, DeepSeek, Mistral, Perplexity, Custom + Vercel AI Gateway) + TMDB Smart Engine |
 | **Security & Vault** | AES-256-GCM key encryption, `scrypt` Owner PIN hashing, HMAC-signed `HttpOnly` session cookies |
 | **Metadata & Ratings** | TMDB API v3, OMDb API (IMDb, RT, Metacritic), RPDB |
 | **List Sync** | Stremio / Nuvio Addon Protocol v3 + MDBList REST API |

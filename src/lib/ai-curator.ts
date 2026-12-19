@@ -126,6 +126,57 @@ function formatQaHistory(qaHistory?: InterviewQAEntry[]): string {
     .join("\n\n");
 }
 
+function extractJsonPayload(text: string): unknown {
+  const cleaned = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end === -1 || end <= start) {
+    throw new Error("Model response did not contain a valid JSON object.");
+  }
+  return JSON.parse(cleaned.slice(start, end + 1));
+}
+
+async function generateStructuredWithFallback<T>(params: {
+  model: LanguageModel | string;
+  schema: z.ZodType<T>;
+  system: string;
+  prompt: string;
+  jsonShapeHint: string;
+}): Promise<T> {
+  try {
+    const { output } = await generateText({
+      model: params.model,
+      output: Output.object({ schema: params.schema }),
+      system: params.system,
+      prompt: params.prompt,
+    });
+    if (output) return output;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    const isAuthOrBilling =
+      /401|403|unauthorized|invalid.*api.?key|incorrect api key|authentication|quota|billing|credit card|insufficient_quota|rate limit/i.test(
+        msg
+      );
+    if (isAuthOrBilling) {
+      throw err;
+    }
+  }
+
+  // Fallback for OpenAI-compatible / local / reasoning endpoints without json_schema response_format
+  const { text } = await generateText({
+    model: params.model,
+    system: `${params.system}\nReturn ONLY raw JSON (no markdown code fences, no commentary) matching this exact shape:\n${params.jsonShapeHint}`,
+    prompt: `${params.prompt}\n\nRespond with a single valid JSON object only.`,
+  });
+
+  const parsed = extractJsonPayload(text);
+  return params.schema.parse(parsed);
+}
+
 export async function generateDiscoveryInterview(opts: {
   seedTmdbId: number;
   priorQA?: InterviewQAEntry[];
@@ -139,11 +190,13 @@ export async function generateDiscoveryInterview(opts: {
   let model: LanguageModel | string;
   let provider: InterviewResponse["provider"];
   let modelId: string;
+  let apiKeyForRedaction: string | undefined;
 
   if (aiHandle.state === "ready") {
     model = aiHandle.model;
     provider = aiHandle.provider;
     modelId = aiHandle.modelId;
+    apiKeyForRedaction = aiHandle.apiKey;
   } else {
     // Allow Vercel AI Gateway fallback only if configured/credited; otherwise tell user to connect a key
     modelId = process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash";
@@ -173,15 +226,31 @@ ${priorText}
 The user clicked "Ask Follow-Up Questions" to narrow their taste even further. Ask 2 sharper, non-redundant follow-up questions that build directly on their answers above (for example, narrowing down the exact style of tension, stakes, realism, or moral ambiguity they want) so your final movie picks are uncanny.`;
 
   try {
-    const { output } = await generateText({
+    const output = await generateStructuredWithFallback({
       model,
-      output: Output.object({ schema: InterviewSchema }),
+      schema: InterviewSchema,
       system: [
         "You are Cinephind, an attentive cinema curator guiding a movie lover to their ideal watchlist.",
         "Always tailor every question and option specifically to the reference movie and the user's prior answers.",
         "Avoid generic filler; make options vivid and meaningfully different.",
       ].join(" "),
       prompt,
+      jsonShapeHint: JSON.stringify({
+        introMessage: "1-sentence tailored intro",
+        questions: [
+          {
+            id: "q1",
+            question: "Question text",
+            helperText: "Short 5-10 word hint",
+            allowMultiple: true,
+            options: [
+              { id: "opt1", label: "Short label", description: "4-8 word subtext" },
+              { id: "opt2", label: "Short label", description: "4-8 word subtext" },
+              { id: "opt3", label: "Short label", description: "4-8 word subtext" },
+            ],
+          },
+        ],
+      }),
     });
 
     if (!output || output.questions.length === 0) {
@@ -197,7 +266,8 @@ The user clicked "Ask Follow-Up Questions" to narrow their taste even further. A
     };
   } catch (err) {
     const msg = sanitizeAiError(
-      err instanceof Error ? err.message : "Failed to start AI interview"
+      err instanceof Error ? err.message : "Failed to start AI interview",
+      apiKeyForRedaction
     );
     if (
       aiHandle.state === "unconfigured" &&
@@ -289,10 +359,12 @@ export async function curateSimilarMovies(
 
   let model: LanguageModel | string;
   let usedModel: string | null;
+  let apiKeyForRedaction: string | undefined;
 
   if (aiHandle.state === "ready") {
     model = aiHandle.model;
-    usedModel = `${aiHandle.provider}/${aiHandle.modelId}`;
+    usedModel = `${aiHandle.label} (${aiHandle.modelId})`;
+    apiKeyForRedaction = aiHandle.apiKey;
   } else {
     const gatewayModel = process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash";
     model = gatewayModel;
@@ -330,9 +402,9 @@ export async function curateSimilarMovies(
       .filter(Boolean)
       .join("\n");
 
-    const { output } = await generateText({
+    const output = await generateStructuredWithFallback({
       model,
-      output: Output.object({ schema: CuratorResponseSchema }),
+      schema: CuratorResponseSchema,
       system: [
         "You are an expert cinema curator creating hyper-targeted movie recommendation lists for a film lover.",
         "Honor the user's guided discovery answers and refinement notes above everything else—if they leaned toward courtroom thrillers, espionage, slow-burn procedurals, or a specific mood from the reference film, weight your picks strongly in that exact direction while preserving what made the reference film great.",
@@ -340,6 +412,17 @@ export async function curateSimilarMovies(
         "Keep each curator reason to ONE vivid, spoiler-free sentence linking it to both the reference film and the user's preferences.",
       ].join(" "),
       prompt: `${contextLines}\n\nRecommend exactly ${candidateAsk} distinct feature films ordered from strongest match to most adventurous pick. Also propose a crisp, evocative list title (3-6 words) reflecting their chosen angle.`,
+      jsonShapeHint: JSON.stringify({
+        suggestedListTitle: "Evocative 3-6 Word List Title",
+        recommendations: [
+          {
+            title: "Exact Movie Title",
+            year: 2012,
+            matchTag: "Courtroom Thriller",
+            reason: "One crisp, spoiler-free sentence linking to the reference movie and preferences.",
+          },
+        ],
+      }),
     });
 
     if (output?.suggestedListTitle?.trim()) {
@@ -388,11 +471,14 @@ export async function curateSimilarMovies(
       );
     }
   } catch (err) {
-    const rawMsg = sanitizeAiError(err instanceof Error ? err.message : "");
+    const rawMsg = sanitizeAiError(
+      err instanceof Error ? err.message : "",
+      apiKeyForRedaction
+    );
     // If user explicitly connected their own AI key and it failed, surface the sanitized error clearly
     if (aiHandle.state === "ready") {
       throw new Error(
-        `Connected AI (${aiHandle.provider}/${aiHandle.modelId}) failed: ${rawMsg || "Unknown error"}`
+        `Connected AI (${aiHandle.label} · ${aiHandle.modelId}) failed: ${rawMsg || "Unknown error"}`
       );
     }
 

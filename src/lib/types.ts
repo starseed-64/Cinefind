@@ -148,16 +148,47 @@ export type AiProviderId =
   | "anthropic"
   | "openai-compatible";
 
+export type AiPresetId =
+  | "google"
+  | "anthropic"
+  | "openai"
+  | "openrouter"
+  | "groq"
+  | "xai"
+  | "deepseek"
+  | "mistral"
+  | "perplexity"
+  | "together"
+  | "fireworks"
+  | "ollama"
+  | "custom";
+
+export interface AiConnectionSummary {
+  id: string;
+  label: string;
+  provider: AiProviderId;
+  presetId: string;
+  model: string;
+  baseUrl: string | null;
+  keyHint: string;
+  isActive: boolean;
+  updatedAt: string;
+}
+
 export interface AiVaultPublicStatus {
   configured: boolean;
   unlocked: boolean;
   canUseAi: boolean;
+  activeConnectionId: string | null;
+  activeLabel: string | null;
   provider: AiProviderId | null;
+  presetId: string | null;
   model: string | null;
   baseUrl: string | null;
   keyHint: string | null;
   requirePinForAi: boolean;
   updatedAt: string | null;
+  connections: AiConnectionSummary[];
 }
 
 export interface InterviewOption {

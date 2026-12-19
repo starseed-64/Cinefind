@@ -17,7 +17,7 @@ import type {
   AppSettings,
   StremioManifest,
 } from "@/lib/types";
-import { PROVIDER_CATALOG } from "./AiVaultModal";
+import { getPresetMeta } from "@/lib/ai-providers";
 
 interface NuvioSetupViewProps {
   settings: AppSettings | null;
@@ -392,9 +392,9 @@ export function NuvioSetupView({
               <p className="panel-desc" style={{ marginTop: 2 }}>
                 {aiStatus?.configured
                   ? aiStatus.unlocked
-                    ? `Connected: ${PROVIDER_CATALOG[aiStatus.provider ?? "google"].label} (${aiStatus.model}) · Key ${aiStatus.keyHint} encrypted in Supabase.`
-                    : `Connected (${PROVIDER_CATALOG[aiStatus.provider ?? "google"].label}) & locked behind your Owner PIN.`
-                  : "Connect your own Gemini, OpenAI, or Claude API key to enable Guided AI Discovery questions."}
+                    ? `Active: ${aiStatus.activeLabel ?? getPresetMeta(aiStatus.presetId, aiStatus.provider).label} (${aiStatus.model}) · Key ${aiStatus.keyHint}${aiStatus.connections.length > 1 ? ` · ${aiStatus.connections.length} APIs saved` : ""} encrypted in Supabase.`
+                    : `Connected (${aiStatus.activeLabel ?? getPresetMeta(aiStatus.presetId, aiStatus.provider).label}) & locked behind your Owner PIN.`
+                  : "Connect Gemini, Claude, OpenAI, OpenRouter, Groq, DeepSeek, or any custom AI API."}
               </p>
             </div>
           </div>
@@ -407,9 +407,9 @@ export function NuvioSetupView({
             <KeyRound size={15} />
             {aiStatus?.configured
               ? aiStatus.unlocked
-                ? "Manage AI Key"
+                ? "Manage AI APIs"
                 : "Unlock / Manage AI"
-              : "Connect AI API Key"}
+              : "Connect AI API"}
           </button>
         </div>
       </div>
