@@ -662,7 +662,7 @@ export function AppShell({
                   refreshLists();
                 }}
               >
-                <Library size={14} /> My Nuvio Lists
+                <Library size={14} /> My Cinephind Lists
                 {savedLists.length > 0 ? (
                   <span className="nav-count">{savedLists.length}</span>
                 ) : null}

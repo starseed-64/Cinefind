@@ -127,7 +127,7 @@ Click **Connect AI** in the top bar to save one or more AI APIs (**Gemini, Claud
 
 ### 4. Publish to Nuvio & Edit Anytime
 
-Click **Save & Publish to Nuvio**. Your list is saved to Supabase, bumped in your addon manifest, and immediately available to Nuvio or Stremio Player. Under **My Nuvio Lists**, you can manage, toggle visibility, delete, or click **Open Editor** to reopen and modify any saved list.
+Click **Save & Publish to Nuvio**. Your list is saved to Supabase, bumped in your addon manifest, and immediately available to Nuvio or Stremio Player. Under **My Cinephind Lists**, you can manage, toggle visibility, delete, or click **Open Editor** to reopen and modify any saved list.
 
 <br />
 
@@ -160,7 +160,7 @@ You only need to install the Cinephind addon once:
 
 <br />
 
-1. Click **Push to MDBList** from the publish banner or on any saved list in **My Nuvio Lists**.
+1. Click **Push to MDBList** from the publish banner or on any saved list in **My Cinephind Lists**.
 2. Choose **MDBList Watchlist** (always writable via API and synced to Nuvio Library when MDBList is enabled) or select any of your **MDBList static lists**.
 3. If you want a separate static list on MDBList, create it on [`mdblist.com/lists/`](https://mdblist.com/lists/) first, then click **Refresh** in the modal *(MDBList's API does not support creating new static lists remotely)*.
 

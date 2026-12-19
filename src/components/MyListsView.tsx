@@ -235,7 +235,7 @@ export function MyListsView({
     <section>
       <div className="page-header">
         <div>
-          <h1 className="page-title">My Nuvio Lists</h1>
+          <h1 className="page-title">My Cinephind Lists</h1>
           <p className="page-desc">
             Every active list appears as a catalog row in Nuvio Player on your
             Nvidia Shield. Your newest active list also updates the &ldquo;Latest
