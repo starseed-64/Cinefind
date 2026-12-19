@@ -1,0 +1,151 @@
+export interface TmdbSearchMovie {
+  tmdbId: number;
+  title: string;
+  originalTitle: string;
+  releaseYear: string;
+  posterUrl: string | null;
+  backdropUrl: string | null;
+  overview: string;
+  tmdbRating: number | null;
+  voteCount: number;
+}
+
+export interface MovieRatings {
+  imdbRating: string | null;
+  rtScore: string | null;
+  metacriticScore: string | null;
+}
+
+export interface CuratedMovie {
+  tmdbId: number;
+  imdbId: string;
+  title: string;
+  releaseYear: string;
+  posterUrl: string | null;
+  backdropUrl: string | null;
+  overview: string;
+  genres: string[];
+  runtimeMinutes: number | null;
+  tmdbRating: number | null;
+  imdbRating: string | null;
+  rtScore: string | null;
+  metacriticScore: string | null;
+  curatorReason: string;
+  matchTag: string;
+  isSeed: boolean;
+}
+
+export interface MovieListSummary {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  seedTmdbId: number | null;
+  seedTitle: string | null;
+  seedYear: string | null;
+  seedPosterUrl: string | null;
+  vibePrompt: string | null;
+  isActive: boolean;
+  mdblistListId: number | null;
+  mdblistListName: string | null;
+  mdblistSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  itemCount: number;
+  previewPosters: string[];
+}
+
+export interface MovieListItemRecord extends CuratedMovie {
+  id: string;
+  listId: string;
+  position: number;
+  createdAt: string;
+}
+
+export interface MovieListDetail {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  seedTmdbId: number | null;
+  seedTitle: string | null;
+  seedYear: string | null;
+  seedPosterUrl: string | null;
+  vibePrompt: string | null;
+  isActive: boolean;
+  mdblistListId: number | null;
+  mdblistListName: string | null;
+  mdblistSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  items: MovieListItemRecord[];
+}
+
+export interface AppSettings {
+  addonToken: string;
+  addonName: string;
+  useRpdbPosters: boolean;
+  manifestVersion: number;
+  updatedAt: string;
+}
+
+export interface MdblistUserList {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  mediatype: string;
+  items: number;
+  movies: number;
+  shows: number;
+  dynamic: boolean;
+  private: boolean;
+  userName?: string;
+}
+
+export interface StremioCatalog {
+  type: "movie";
+  id: string;
+  name: string;
+  extra?: Array<{ name: string; isRequired?: boolean; options?: string[] }>;
+}
+
+export interface StremioManifest {
+  id: string;
+  version: string;
+  name: string;
+  description: string;
+  resources: string[];
+  types: string[];
+  idPrefixes: string[];
+  catalogs: StremioCatalog[];
+  behaviorHints?: {
+    adult?: boolean;
+    p2p?: boolean;
+    configurable?: boolean;
+    configurationRequired?: boolean;
+  };
+}
+
+export interface StremioMeta {
+  id: string;
+  type: "movie";
+  name: string;
+  poster?: string;
+  posterShape?: "poster" | "square" | "landscape";
+  background?: string;
+  releaseInfo?: string;
+  imdbRating?: string;
+  description?: string;
+  genres?: string[];
+  runtime?: string;
+}
+
+export interface RecommendResponse {
+  seedMovie: CuratedMovie;
+  suggestedListTitle: string;
+  recommendations: CuratedMovie[];
+  source: "ai" | "tmdb-fallback";
+  model: string | null;
+  warning?: string;
+}

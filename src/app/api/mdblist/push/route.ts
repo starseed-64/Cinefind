@@ -1,0 +1,92 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { pushToMdblistStaticList, pushToMdblistWatchlist } from "@/lib/mdblist";
+import { getMovieListById, markListSyncedToMdblist } from "@/lib/supabase";
+
+const PushSchema = z.object({
+  target: z.enum(["watchlist", "static-list"]),
+  mdblistListId: z.number().int().positive().optional(),
+  mdblistListName: z.string().max(120).optional(),
+  listId: z.string().uuid().optional(),
+  movies: z
+    .array(
+      z.object({
+        imdbId: z.string().regex(/^tt\d+$/),
+        tmdbId: z.number().int().positive().optional(),
+      })
+    )
+    .optional(),
+});
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const parsed = PushSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid push payload", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const { target, mdblistListId, mdblistListName, listId } = parsed.data;
+    let movies = parsed.data.movies ?? [];
+
+    if (movies.length === 0 && listId) {
+      const savedList = await getMovieListById(listId);
+      if (!savedList) {
+        return NextResponse.json({ error: "List not found" }, { status: 404 });
+      }
+      movies = savedList.items.map((item) => ({
+        imdbId: item.imdbId,
+        tmdbId: item.tmdbId,
+      }));
+    }
+
+    if (movies.length === 0) {
+      return NextResponse.json(
+        { error: "No valid movies with IMDb IDs to push" },
+        { status: 400 }
+      );
+    }
+
+    let result;
+    let label: string;
+    if (target === "watchlist") {
+      result = await pushToMdblistWatchlist(movies);
+      label = "MDBList Watchlist";
+    } else {
+      if (!mdblistListId) {
+        return NextResponse.json(
+          { error: "mdblistListId is required for static-list push" },
+          { status: 400 }
+        );
+      }
+      result = await pushToMdblistStaticList(mdblistListId, movies);
+      label = mdblistListName?.trim() || `Static List #${mdblistListId}`;
+    }
+
+    if (listId) {
+      await markListSyncedToMdblist(
+        listId,
+        target === "static-list" ? (mdblistListId ?? null) : null,
+        label
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      targetLabel: label,
+      ...result,
+    });
+  } catch (err) {
+    console.error("MDBList push error:", err);
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "Failed to push to MDBList",
+      },
+      { status: 500 }
+    );
+  }
+}

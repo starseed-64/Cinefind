@@ -1,0 +1,355 @@
+"use client";
+
+import { useState, useSyncExternalStore } from "react";
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  Loader2,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+} from "lucide-react";
+import type { AppSettings, StremioManifest } from "@/lib/types";
+
+interface NuvioSetupViewProps {
+  settings: AppSettings | null;
+  onSettingsUpdated: (settings: AppSettings) => void;
+}
+
+const emptySubscribe = () => () => {};
+
+export function NuvioSetupView({
+  settings,
+  onSettingsUpdated,
+}: NuvioSetupViewProps) {
+  const origin = useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.origin,
+    () => ""
+  );
+  const [copied, setCopied] = useState(false);
+  const [addonNameDraft, setAddonNameDraft] = useState<string | null>(null);
+  const [useRpdbDraft, setUseRpdbDraft] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [verifying, setVerifying] = useState(false);
+  const [verifiedManifest, setVerifiedManifest] =
+    useState<StremioManifest | null>(null);
+  const [catalogCounts, setCatalogCounts] = useState<Record<string, number>>(
+    {}
+  );
+
+  const addonName = addonNameDraft ?? settings?.addonName ?? "CineCurator Lists";
+  const useRpdb = useRpdbDraft ?? settings?.useRpdbPosters ?? false;
+
+  const manifestUrl =
+    settings && origin
+      ? `${origin}/addon/${settings.addonToken}/manifest.json`
+      : settings
+        ? `/addon/${settings.addonToken}/manifest.json`
+        : "";
+
+  async function handleCopy() {
+    if (!manifestUrl) return;
+    try {
+      await navigator.clipboard.writeText(manifestUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Could not copy automatically. Select the URL and copy it manually.");
+    }
+  }
+
+  async function handleSaveSettings() {
+    setSaving(true);
+    setError(null);
+    setSaveSuccess(null);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          addonName: addonName.trim() || "CineCurator Lists",
+          useRpdbPosters: useRpdb,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save settings");
+      onSettingsUpdated(data.settings as AppSettings);
+      setAddonNameDraft(null);
+      setUseRpdbDraft(null);
+      setSaveSuccess("Addon settings updated. Manifest version bumped for Nuvio.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleVerifyManifest() {
+    if (!settings) return;
+    setVerifying(true);
+    setError(null);
+    try {
+      const res = await fetch(`/addon/${settings.addonToken}/manifest.json`, {
+        cache: "no-store",
+      });
+      const data = (await res.json()) as StremioManifest;
+      if (!res.ok) throw new Error("Manifest check returned an error");
+      setVerifiedManifest(data);
+
+      const counts: Record<string, number> = {};
+      await Promise.all(
+        (data.catalogs ?? []).map(async (cat) => {
+          try {
+            const cRes = await fetch(
+              `/addon/${settings.addonToken}/catalog/${cat.type}/${cat.id}.json`,
+              { cache: "no-store" }
+            );
+            if (cRes.ok) {
+              const cData = (await cRes.json()) as { metas?: unknown[] };
+              counts[cat.id] = cData.metas?.length ?? 0;
+            }
+          } catch {
+            counts[cat.id] = 0;
+          }
+        })
+      );
+      setCatalogCounts(counts);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not reach addon manifest"
+      );
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  return (
+    <section>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Nuvio Setup</h1>
+          <p className="page-desc">
+            Install your private CineCurator addon once on your Nvidia Shield.
+            Every movie list you approve becomes a playable catalog row inside
+            Nuvio Player.
+          </p>
+        </div>
+      </div>
+
+      {error ? <div className="notice-banner notice-error">{error}</div> : null}
+      {saveSuccess ? (
+        <div className="notice-banner notice-success">{saveSuccess}</div>
+      ) : null}
+
+      <div className="setup-grid">
+        <div className="panel">
+          <div>
+            <h2 className="panel-title">Your Nuvio Addon URL</h2>
+            <p className="panel-desc" style={{ marginTop: 4 }}>
+              Paste this HTTPS link into Nuvio on your Nvidia Shield under{" "}
+              <strong>Settings → Addons → Add Addon</strong>. Keep it private.
+            </p>
+          </div>
+
+          <div className="url-copy-box">
+            <input
+              type="text"
+              readOnly
+              value={manifestUrl || "Loading manifest URL…"}
+              className="url-mono"
+              aria-label="Nuvio Addon Manifest URL"
+              onClick={(e) => (e.target as HTMLInputElement).select()}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleCopy}
+              disabled={!manifestUrl}
+            >
+              {copied ? (
+                <>
+                  <Check size={14} /> Copied
+                </>
+              ) : (
+                <>
+                  <Copy size={14} /> Copy URL
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="control-group">
+            <label htmlFor="addon-name-input" className="control-label">
+              Addon Display Name in Nuvio
+            </label>
+            <input
+              id="addon-name-input"
+              type="text"
+              className="text-input"
+              value={addonName}
+              onChange={(e) => setAddonNameDraft(e.target.value)}
+              placeholder="CineCurator Lists"
+            />
+          </div>
+
+          <div className="switch-row">
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>
+                RPDB Rating Posters
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                Serve posters with IMDb/RT score badges via your RatingPosterDB key
+                (falls back cleanly to TMDB posters).
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={useRpdb}
+              className={`switch-btn ${useRpdb ? "on" : ""}`}
+              onClick={() => setUseRpdbDraft(!useRpdb)}
+              aria-label="Toggle RPDB Rating Posters"
+            />
+          </div>
+
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleSaveSettings}
+              disabled={saving || !settings}
+            >
+              {saving ? (
+                <>
+                  <Loader2 size={14} className="spin" /> Saving…
+                </>
+              ) : (
+                <>
+                  <Save size={14} /> Save Addon Settings
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleVerifyManifest}
+              disabled={verifying || !settings}
+            >
+              {verifying ? (
+                <>
+                  <Loader2 size={14} className="spin" /> Checking…
+                </>
+              ) : (
+                <>
+                  <RefreshCw size={14} /> Verify Manifest
+                </>
+              )}
+            </button>
+          </div>
+
+          {verifiedManifest ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: 13,
+                  color: "#8ee0aa",
+                  fontWeight: 600,
+                }}
+              >
+                <CheckCircle2 size={16} />
+                Manifest reachable · v{verifiedManifest.version} ·{" "}
+                {verifiedManifest.catalogs.length} catalog
+                {verifiedManifest.catalogs.length === 1 ? "" : "s"}
+              </div>
+              {verifiedManifest.catalogs.length === 0 ? (
+                <p className="panel-desc">
+                  No active lists yet. Curate and save a movie list to populate
+                  catalogs inside Nuvio.
+                </p>
+              ) : (
+                <div className="catalog-preview-list">
+                  {verifiedManifest.catalogs.map((cat) => (
+                    <div key={cat.id} className="catalog-preview-row">
+                      <div>
+                        <div style={{ fontWeight: 600 }}>{cat.name}</div>
+                        <div className="catalog-preview-id">{cat.id}</div>
+                      </div>
+                      <span className="status-pill synced">
+                        {catalogCounts[cat.id] ?? 0} movies
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="panel">
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <ShieldCheck size={20} color="#e5a93b" />
+            <h2 className="panel-title">Nvidia Shield Setup Guide</h2>
+          </div>
+
+          <ol className="steps-list">
+            <li className="step-item">
+              <span className="step-num">1</span>
+              <span>
+                Open <strong>Nuvio Player</strong> on your Nvidia Shield (tip:
+                use the Nvidia Shield TV phone app to paste the URL quickly).
+              </span>
+            </li>
+            <li className="step-item">
+              <span className="step-num">2</span>
+              <span>
+                Navigate to <strong>Settings → Addons → Add Addon</strong>, paste
+                your CineCurator manifest URL, and confirm installation.
+              </span>
+            </li>
+            <li className="step-item">
+              <span className="step-num">3</span>
+              <span>
+                The <strong>&ldquo;Latest Curated List&rdquo;</strong> row on your
+                Home screen updates automatically whenever you save a new list — no
+                reinstall needed.
+              </span>
+            </li>
+            <li className="step-item">
+              <span className="step-num">4</span>
+              <span>
+                When you want brand-new named list rows to appear as separate rows
+                on Nuvio&rsquo;s Home screen, tap <strong>Refresh / Reload Addons</strong>{" "}
+                inside Nuvio settings once.
+              </span>
+            </li>
+            <li className="step-item">
+              <span className="step-num">5</span>
+              <span>
+                Prefer MDBList inside Nuvio&rsquo;s Library tab? Click{" "}
+                <strong>Push to MDBList</strong> on any approved list to send the
+                same movies to your MDBList Watchlist or a static MDBList list.
+              </span>
+            </li>
+          </ol>
+
+          <div className="notice-banner notice-info" style={{ marginBottom: 0 }}>
+            <span style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+              Every movie served by CineCurator is verified with a real IMDb ID
+              (<code style={{ fontFamily: "var(--font-mono)" }}>tt…</code>), so
+              your existing Nuvio scrapers and metadata addons play every title
+              seamlessly.
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
