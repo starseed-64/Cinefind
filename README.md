@@ -109,7 +109,7 @@ Click **Connect AI** in the top bar to store your Gemini, OpenAI, or Anthropic A
 
 ### 2. Guided Discovery or Quick Curate
 
-- With AI unlocked, click **Guided AI Questions** to let Cinephind ask quick tailoring questions (like *Argo* courtroom/political tension vs. heist pacing) and optionally refine with a follow-up round.
+- With AI unlocked, click **Guided AI Discovery** (or **Connect AI for Guided Q&A** if locked/unconfigured) to let Cinephind ask quick tailoring questions (like *Argo* courtroom/political tension vs. heist pacing) and optionally refine with a follow-up round.
 - Or add an optional vibe prompt (for example: *"slow-burn psychological tension, 2000s+, hidden gems"*), select **8, 12, or 16** picks, and click **Curate Similar Movies**.
 
 <br />
@@ -127,7 +127,7 @@ Click **Connect AI** in the top bar to store your Gemini, OpenAI, or Anthropic A
 
 ### 4. Publish to Nuvio & Edit Anytime
 
-Click **Save & Publish to Nuvio**. Your list is saved to Supabase, bumped in your addon manifest, and immediately available to Nuvio or Stremio Player. Under **My Nuvio Lists**, you can manage, toggle visibility, delete, or click **Edit in Studio** to reopen and modify any saved list.
+Click **Save & Publish to Nuvio**. Your list is saved to Supabase, bumped in your addon manifest, and immediately available to Nuvio or Stremio Player. Under **My Nuvio Lists**, you can manage, toggle visibility, delete, or click **Open Editor** to reopen and modify any saved list.
 
 <br />
 
