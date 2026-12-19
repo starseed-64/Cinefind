@@ -1309,11 +1309,7 @@ export function AppShell({
                     alt="Cinephind"
                     className="hero-emblem"
                   />
-                  <h1 className="hero-title">
-                    Start with one Movie.
-                    <br />
-                    Leave with a Watchlist.
-                  </h1>
+                  <h1 className="hero-title">Start with one - leave with a list.</h1>
                   <p className="hero-subtitle">
                     AI-powered discovery for Movies &amp; Documentaries with
                     IMDb, Rotten Tomatoes, and Metacritic scores.

@@ -25,9 +25,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Cinephind — Start with one movie. Leave with a watchlist.",
+  title: "Cinephind — Start with one - leave with a list.",
   description:
-    "AI-powered movie discovery that pulls similar titles with IMDb, Rotten Tomatoes, and Metacritic scores. Curate your lineup in a clean visual review grid and sync finished lists straight to Nuvio or Stremio Player - with optional MDBList support.",
+    "AI-powered discovery for Movies & Documentaries with IMDb, Rotten Tomatoes, and Metacritic scores.",
   icons: {
     icon: "/icon.svg",
     apple: "/cinephind-logo.png",
