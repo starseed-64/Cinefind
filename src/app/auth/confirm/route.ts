@@ -24,6 +24,12 @@ export async function GET(request: NextRequest) {
         redirectTo.pathname = "/";
         return NextResponse.redirect(redirectTo);
       }
+      if (error && /code verifier|pkce/i.test(error.message ?? "")) {
+        // Cross-device email confirmation: Supabase already verified the email before redirecting here.
+        redirectTo.pathname = "/login";
+        redirectTo.searchParams.set("confirmed", "1");
+        return NextResponse.redirect(redirectTo);
+      }
     } else if (tokenHash && type) {
       const { data, error } = await supabase.auth.verifyOtp({
         type,

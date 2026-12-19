@@ -7,17 +7,22 @@ import { ArrowLeft, CheckCircle2, Loader2, LogIn, UserPlus } from "lucide-react"
 interface LoginFormProps {
   nextPath: string;
   initialError?: string | null;
+  initialNotice?: string | null;
 }
 
 type AuthMode = "signin" | "signup";
 
-export function LoginForm({ nextPath, initialError = null }: LoginFormProps) {
+export function LoginForm({
+  nextPath,
+  initialError = null,
+  initialNotice = null,
+}: LoginFormProps) {
   const [mode, setMode] = useState<AuthMode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(initialNotice);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
