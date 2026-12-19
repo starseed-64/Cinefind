@@ -5,6 +5,9 @@ import { getCurrentUser } from "@/lib/supabase-auth";
 
 const MovieItemSchema = z.object({
   tmdbId: z.number().int().positive(),
+  mediaType: z.enum(["movie", "tv"]).default("movie"),
+  seasonCount: z.number().int().positive().nullable().optional(),
+  episodeCount: z.number().int().positive().nullable().optional(),
   imdbId: z.string().regex(/^tt\d+$/),
   title: z.string().min(1).max(200),
   releaseYear: z.string().max(10).default(""),
@@ -26,6 +29,7 @@ const CreateListSchema = z.object({
   title: z.string().min(1).max(120),
   description: z.string().max(500).optional(),
   seedTmdbId: z.number().int().positive().nullable().optional(),
+  seedMediaType: z.enum(["movie", "tv"]).optional(),
   seedTitle: z.string().max(200).nullable().optional(),
   seedYear: z.string().max(10).nullable().optional(),
   seedPosterUrl: z.string().url().nullable().optional(),

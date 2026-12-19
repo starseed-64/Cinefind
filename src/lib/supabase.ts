@@ -1,12 +1,14 @@
 import crypto from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret, makeSecretHint } from "./crypto-utils";
-import type {
-  AppSettings,
-  CuratedMovie,
-  MovieListDetail,
-  MovieListItemRecord,
-  MovieListSummary,
+import {
+  mediaKey,
+  type AppSettings,
+  type CuratedMovie,
+  type MediaType,
+  type MovieListDetail,
+  type MovieListItemRecord,
+  type MovieListSummary,
 } from "./types";
 
 let cachedClient: SupabaseClient | null = null;
@@ -70,6 +72,7 @@ interface RawListRow {
   title: string;
   description: string;
   seed_tmdb_id: number | null;
+  seed_media_type: MediaType | null;
   seed_title: string | null;
   seed_year: string | null;
   seed_poster_url: string | null;
@@ -87,6 +90,9 @@ interface RawItemRow {
   list_id: string;
   position: number;
   tmdb_id: number;
+  media_type: MediaType | null;
+  season_count: number | null;
+  episode_count: number | null;
   imdb_id: string;
   title: string;
   release_year: string | null;
@@ -132,6 +138,9 @@ function mapItem(row: RawItemRow): MovieListItemRecord {
     listId: row.list_id,
     position: row.position,
     tmdbId: row.tmdb_id,
+    mediaType: row.media_type === "tv" ? "tv" : "movie",
+    seasonCount: row.season_count ?? null,
+    episodeCount: row.episode_count ?? null,
     imdbId: row.imdb_id,
     title: row.title,
     releaseYear: row.release_year ?? "",
@@ -442,7 +451,7 @@ async function hydrateSummaries(rows: RawListRow[]): Promise<MovieListSummary[]>
   const listIds = rows.map((l) => l.id);
   const { data: itemsData, error: itemsError } = await sb
     .from("movie_list_items")
-    .select("list_id, poster_url, position")
+    .select("list_id, poster_url, position, media_type")
     .in("list_id", listIds)
     .order("position", { ascending: true });
 
@@ -451,11 +460,18 @@ async function hydrateSummaries(rows: RawListRow[]): Promise<MovieListSummary[]>
   }
 
   const counts = new Map<string, number>();
+  const movieCounts = new Map<string, number>();
+  const seriesCounts = new Map<string, number>();
   const posters = new Map<string, string[]>();
 
   for (const item of itemsData ?? []) {
     const listId = item.list_id as string;
     counts.set(listId, (counts.get(listId) ?? 0) + 1);
+    if (item.media_type === "tv") {
+      seriesCounts.set(listId, (seriesCounts.get(listId) ?? 0) + 1);
+    } else {
+      movieCounts.set(listId, (movieCounts.get(listId) ?? 0) + 1);
+    }
     const listPosters = posters.get(listId) ?? [];
     if (listPosters.length < 4 && item.poster_url) {
       listPosters.push(item.poster_url as string);
@@ -469,6 +485,7 @@ async function hydrateSummaries(rows: RawListRow[]): Promise<MovieListSummary[]>
     title: row.title,
     description: row.description,
     seedTmdbId: row.seed_tmdb_id,
+    seedMediaType: row.seed_media_type === "tv" ? "tv" : "movie",
     seedTitle: row.seed_title,
     seedYear: row.seed_year,
     seedPosterUrl: row.seed_poster_url,
@@ -480,6 +497,8 @@ async function hydrateSummaries(rows: RawListRow[]): Promise<MovieListSummary[]>
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     itemCount: counts.get(row.id) ?? 0,
+    movieCount: movieCounts.get(row.id) ?? 0,
+    seriesCount: seriesCounts.get(row.id) ?? 0,
     previewPosters: posters.get(row.id) ?? [],
   }));
 }
@@ -543,6 +562,7 @@ async function hydrateListDetail(row: RawListRow): Promise<MovieListDetail> {
     title: row.title,
     description: row.description,
     seedTmdbId: row.seed_tmdb_id,
+    seedMediaType: row.seed_media_type === "tv" ? "tv" : "movie",
     seedTitle: row.seed_title,
     seedYear: row.seed_year,
     seedPosterUrl: row.seed_poster_url,
@@ -632,16 +652,20 @@ async function generateUniqueSlug(
 }
 
 function toInsertItemRows(listId: string, items: CuratedMovie[]) {
-  const seen = new Set<number>();
+  const seen = new Set<string>();
   const rows: Array<Record<string, unknown>> = [];
   for (const item of items) {
-    if (!item.tmdbId || seen.has(item.tmdbId)) continue;
+    const key = mediaKey(item);
+    if (!item.tmdbId || seen.has(key)) continue;
     if (!item.imdbId || !item.imdbId.startsWith("tt")) continue;
-    seen.add(item.tmdbId);
+    seen.add(key);
     rows.push({
       list_id: listId,
       position: rows.length,
       tmdb_id: item.tmdbId,
+      media_type: item.mediaType === "tv" ? "tv" : "movie",
+      season_count: item.seasonCount ?? null,
+      episode_count: item.episodeCount ?? null,
       imdb_id: item.imdbId,
       title: item.title,
       release_year: item.releaseYear || null,
@@ -668,6 +692,7 @@ export async function createMovieList(
     title: string;
     description?: string;
     seedTmdbId?: number | null;
+    seedMediaType?: MediaType;
     seedTitle?: string | null;
     seedYear?: string | null;
     seedPosterUrl?: string | null;
@@ -686,6 +711,7 @@ export async function createMovieList(
       title: payload.title.trim().slice(0, 120),
       description: (payload.description ?? "").trim().slice(0, 500),
       seed_tmdb_id: payload.seedTmdbId ?? null,
+      seed_media_type: payload.seedMediaType === "tv" ? "tv" : "movie",
       seed_title: payload.seedTitle ?? null,
       seed_year: payload.seedYear ?? null,
       seed_poster_url: payload.seedPosterUrl ?? null,

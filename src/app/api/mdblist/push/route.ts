@@ -18,6 +18,7 @@ const PushSchema = z.object({
       z.object({
         imdbId: z.string().regex(/^tt\d+$/),
         tmdbId: z.number().int().positive().optional(),
+        mediaType: z.enum(["movie", "tv"]).optional(),
       })
     )
     .optional(),
@@ -60,6 +61,7 @@ export async function POST(req: NextRequest) {
       movies = savedList.items.map((item) => ({
         imdbId: item.imdbId,
         tmdbId: item.tmdbId,
+        mediaType: item.mediaType ?? "movie",
       }));
     }
 

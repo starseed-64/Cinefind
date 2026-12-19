@@ -51,7 +51,7 @@ export async function GET(
       );
     }
 
-    if (type !== "movie") {
+    if (type !== "movie" && type !== "series") {
       return NextResponse.json({ metas: [] }, { headers: CORS_HEADERS });
     }
 
@@ -60,6 +60,9 @@ export async function GET(
 
     if (catalogId.startsWith("list-")) {
       const listSlug = catalogId.slice("list-".length);
+      list = await getMovieListBySlugForAddon(addon.userId, listSlug);
+    } else if (catalogId.startsWith("series-")) {
+      const listSlug = catalogId.slice("series-".length);
       list = await getMovieListBySlugForAddon(addon.userId, listSlug);
     }
 
@@ -70,7 +73,12 @@ export async function GET(
     const rpdbKey = addon.rpdbApiKey;
     const useRpdb = addon.useRpdbPosters && Boolean(rpdbKey);
 
-    const sliced = list.items.slice(skip, skip + 100);
+    const typedItems = list.items.filter((item) =>
+      type === "series"
+        ? item.mediaType === "tv"
+        : (item.mediaType ?? "movie") === "movie"
+    );
+    const sliced = typedItems.slice(skip, skip + 100);
     const metas: StremioMeta[] = sliced.map((item) => {
       const poster = useRpdb
         ? `https://api.ratingposterdb.com/${rpdbKey}/imdb/poster-default/${item.imdbId}.jpg?fallback=true`
@@ -86,7 +94,7 @@ export async function GET(
 
       return {
         id: item.imdbId,
-        type: "movie",
+        type: type === "series" ? "series" : "movie",
         name: item.title,
         poster,
         posterShape: "poster",

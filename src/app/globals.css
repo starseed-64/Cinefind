@@ -997,6 +997,48 @@ img {
   line-height: 1.35;
 }
 
+.media-type-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.media-type-pill.doc-series {
+  background: rgba(114, 179, 255, 0.16);
+  color: #9dc7ff;
+  border: 1px solid rgba(114, 179, 255, 0.38);
+}
+
+.media-type-pill.doc-film {
+  background: rgba(229, 169, 59, 0.16);
+  color: #f3cf86;
+  border: 1px solid rgba(229, 169, 59, 0.34);
+}
+
+.card-series-badge {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: rgba(16, 26, 40, 0.88);
+  backdrop-filter: blur(8px);
+  color: #9dc7ff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid rgba(114, 179, 255, 0.45);
+}
+
 .card-poster-wrap {
   position: relative;
   aspect-ratio: 2 / 3;

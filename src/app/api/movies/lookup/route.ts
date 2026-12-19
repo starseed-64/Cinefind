@@ -6,6 +6,7 @@ import type { CuratedMovie } from "@/lib/types";
 
 const LookupSchema = z.object({
   tmdbId: z.number().int().positive(),
+  mediaType: z.enum(["movie", "tv"]).default("movie"),
 });
 
 export async function POST(req: NextRequest) {
@@ -16,10 +17,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid tmdbId" }, { status: 400 });
     }
 
-    const basic = await getBasicMovieWithImdbId(parsed.data.tmdbId);
+    const basic = await getBasicMovieWithImdbId(
+      parsed.data.tmdbId,
+      parsed.data.mediaType
+    );
     if (!basic) {
       return NextResponse.json(
-        { error: "Movie not found or missing an IMDb ID required by Nuvio" },
+        { error: "Title not found or missing an IMDb ID required by Nuvio" },
         { status: 404 }
       );
     }

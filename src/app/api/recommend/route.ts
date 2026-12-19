@@ -8,6 +8,8 @@ export const maxDuration = 60;
 
 const RecommendBodySchema = z.object({
   seedTmdbId: z.number().int().positive(),
+  seedMediaType: z.enum(["movie", "tv"]).optional(),
+  includeDocSeries: z.boolean().optional(),
   vibePrompt: z.string().max(400).optional(),
   qaHistory: z
     .array(
@@ -33,6 +35,7 @@ const RecommendBodySchema = z.object({
   minReleaseYear: z.number().int().min(1900).max(2030).nullable().optional(),
   maxReleaseYear: z.number().int().min(1900).max(2030).nullable().optional(),
   excludeTmdbIds: z.array(z.number().int().positive()).max(200).optional(),
+  excludeKeys: z.array(z.string().max(40)).max(250).optional(),
   excludeTitles: z.array(z.string().max(200)).max(200).optional(),
 });
 

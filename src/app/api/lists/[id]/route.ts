@@ -9,6 +9,9 @@ import { getCurrentUser } from "@/lib/supabase-auth";
 
 const MovieItemSchema = z.object({
   tmdbId: z.number().int().positive(),
+  mediaType: z.enum(["movie", "tv"]).default("movie"),
+  seasonCount: z.number().int().positive().nullable().optional(),
+  episodeCount: z.number().int().positive().nullable().optional(),
   imdbId: z.string().regex(/^tt\d+$/),
   title: z.string().min(1).max(200),
   releaseYear: z.string().max(10).default(""),

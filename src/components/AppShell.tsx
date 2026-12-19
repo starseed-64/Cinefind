@@ -24,17 +24,19 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import type {
-  AiVaultPublicStatus,
-  AppSettings,
-  AuthUserSummary,
-  CuratedMovie,
-  InterviewQAEntry,
-  InterviewResponse,
-  MovieListDetail,
-  MovieListSummary,
-  RecommendResponse,
-  TmdbSearchMovie,
+import {
+  mediaKey,
+  type AiVaultPublicStatus,
+  type AppSettings,
+  type AuthUserSummary,
+  type CuratedMovie,
+  type InterviewQAEntry,
+  type InterviewResponse,
+  type MediaType,
+  type MovieListDetail,
+  type MovieListSummary,
+  type RecommendResponse,
+  type TmdbSearchMovie,
 } from "@/lib/types";
 import { MovieSearchBox } from "./MovieSearchBox";
 import { RatingBadges } from "./RatingBadges";
@@ -57,6 +59,27 @@ import {
   revertRemovalTransition,
   type RemovalRecord,
 } from "@/lib/list-replacements";
+
+function formatSeriesMeta(item: {
+  mediaType?: MediaType;
+  seasonCount?: number | null;
+  episodeCount?: number | null;
+  runtimeMinutes?: number | null;
+}): string {
+  if (item.mediaType === "tv") {
+    const parts: string[] = [];
+    if (item.seasonCount) {
+      parts.push(`${item.seasonCount} ${item.seasonCount === 1 ? "Season" : "Seasons"}`);
+    }
+    if (item.episodeCount) {
+      parts.push(`${item.episodeCount} Eps`);
+    }
+    if (parts.length > 0) return ` · ${parts.join(" · ")}`;
+    if (item.runtimeMinutes) return ` · ${item.runtimeMinutes}m/ep`;
+    return "";
+  }
+  return item.runtimeMinutes ? ` · ${item.runtimeMinutes}m` : "";
+}
 
 type Tab = "curate" | "lists" | "setup";
 
@@ -100,6 +123,7 @@ export function AppShell({
   const [minReleaseYear, setMinReleaseYear] = useState<number | null>(null);
   const [maxReleaseYear, setMaxReleaseYear] = useState<number | null>(null);
   const [showCustomEraInputs, setShowCustomEraInputs] = useState(false);
+  const [includeDocSeries, setIncludeDocSeries] = useState(false);
   const [curating, setCurating] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -114,10 +138,10 @@ export function AppShell({
   const [refinePrompt, setRefinePrompt] = useState("");
   const [refining, setRefining] = useState(false);
   const [recommendations, setRecommendations] = useState<CuratedMovie[]>([]);
-  const [removedIds, setRemovedIds] = useState<Set<number>>(new Set());
+  const [removedIds, setRemovedIds] = useState<Set<string>>(new Set());
   const [replacementQueue, setReplacementQueue] = useState<CuratedMovie[]>([]);
   const [removalHistory, setRemovalHistory] = useState<RemovalRecord[]>([]);
-  const [recentlyReplacedIds, setRecentlyReplacedIds] = useState<Set<number>>(
+  const [recentlyReplacedIds, setRecentlyReplacedIds] = useState<Set<string>>(
     new Set()
   );
   const [replacementNotice, setReplacementNotice] = useState<string | null>(
@@ -130,7 +154,7 @@ export function AppShell({
   const swapSeqRef = useRef(0);
   const topUpInFlightRef = useRef(false);
   const recommendationsRef = useRef<CuratedMovie[]>([]);
-  const removedIdsRef = useRef<Set<number>>(new Set());
+  const removedIdsRef = useRef<Set<string>>(new Set());
   const replacementQueueRef = useRef<CuratedMovie[]>([]);
   const removalHistoryRef = useRef<RemovalRecord[]>([]);
 
@@ -194,7 +218,7 @@ export function AppShell({
   const [pushModalData, setPushModalData] = useState<{
     listId?: string;
     listTitle: string;
-    movies: Array<{ imdbId: string; tmdbId: number }>;
+    movies: Array<{ imdbId: string; tmdbId: number; mediaType?: MediaType }>;
   } | null>(null);
 
   const refreshLists = useCallback(async () => {
@@ -244,24 +268,26 @@ export function AppShell({
   }
 
   const keptMovies = useMemo(() => {
-    const activeRecs = recommendations.filter((m) => !removedIds.has(m.tmdbId));
+    const activeRecs = recommendations.filter((m) => !removedIds.has(mediaKey(m)));
     if (includeSeed && seedDetails && seedDetails.imdbId.startsWith("tt")) {
+      const seedKey = mediaKey(seedDetails);
       return [
         { ...seedDetails, isSeed: true },
-        ...activeRecs.filter((m) => m.tmdbId !== seedDetails.tmdbId),
+        ...activeRecs.filter((m) => mediaKey(m) !== seedKey),
       ];
     }
     return activeRecs;
   }, [includeSeed, seedDetails, recommendations, removedIds]);
 
   const removedMovies = useMemo(
-    () => recommendations.filter((m) => removedIds.has(m.tmdbId)),
+    () => recommendations.filter((m) => removedIds.has(mediaKey(m))),
     [recommendations, removedIds]
   );
 
   async function selectSeedMovie(movie: TmdbSearchMovie) {
     setSelectedSeed(movie);
     setSeedDetails(null);
+    setIncludeDocSeries(Boolean(movie.isDocumentary || movie.mediaType === "tv"));
     setRecommendations([]);
     setRemovedIds(new Set());
     resetReplacementState();
@@ -333,6 +359,8 @@ export function AppShell({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           seedTmdbId: selectedSeed.tmdbId,
+          seedMediaType: selectedSeed.mediaType ?? "movie",
+          includeDocSeries,
           round,
           minReleaseYear,
           maxReleaseYear,
@@ -381,6 +409,8 @@ export function AppShell({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           seedTmdbId: selectedSeed.tmdbId,
+          seedMediaType: selectedSeed.mediaType ?? "movie",
+          includeDocSeries,
           vibePrompt: vibePrompt.trim() || undefined,
           qaHistory: finalAnswers ?? (qaHistory.length > 0 ? qaHistory : undefined),
           count: requestedCount,
@@ -426,12 +456,14 @@ export function AppShell({
     setPublishedList(null);
 
     try {
-      const activeKept = recommendations.filter((m) => !removedIds.has(m.tmdbId));
+      const activeKept = recommendations.filter((m) => !removedIds.has(mediaKey(m)));
       const res = await fetch("/api/recommend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           seedTmdbId: selectedSeed.tmdbId,
+          seedMediaType: selectedSeed.mediaType ?? "movie",
+          includeDocSeries,
           vibePrompt: vibePrompt.trim() || undefined,
           qaHistory: qaHistory.length > 0 ? qaHistory : undefined,
           refineInstruction: refinePrompt.trim(),
@@ -478,7 +510,7 @@ export function AppShell({
     setLoadingMore(true);
     setError(null);
     try {
-      const excludeTmdbIds = recommendations.map((m) => m.tmdbId);
+      const excludeKeys = recommendations.map((m) => mediaKey(m));
       const excludeTitles = [
         selectedSeed.title,
         ...recommendations.map((m) => m.title),
@@ -489,12 +521,14 @@ export function AppShell({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           seedTmdbId: selectedSeed.tmdbId,
+          seedMediaType: selectedSeed.mediaType ?? "movie",
+          includeDocSeries,
           vibePrompt: vibePrompt.trim() || undefined,
           qaHistory: qaHistory.length > 0 ? qaHistory : undefined,
           count: 8,
           minReleaseYear,
           maxReleaseYear,
-          excludeTmdbIds,
+          excludeKeys,
           excludeTitles,
         }),
       });
@@ -505,10 +539,12 @@ export function AppShell({
       }
 
       const payload = data as RecommendResponse;
-      const existingIds = new Set(recommendations.map((m) => m.tmdbId));
-      const fresh = payload.recommendations.filter(
-        (m) => !existingIds.has(m.tmdbId) && m.tmdbId !== selectedSeed.tmdbId
-      );
+      const seedKey = mediaKey(selectedSeed);
+      const existingKeys = new Set(recommendations.map((m) => mediaKey(m)));
+      const fresh = payload.recommendations.filter((m) => {
+        const key = mediaKey(m);
+        return !existingKeys.has(key) && key !== seedKey;
+      });
       setRecommendations((prev) => [...prev, ...fresh]);
       if (payload.warning) {
         setSourceInfo({
@@ -527,13 +563,14 @@ export function AppShell({
   }
 
   async function handleManualAdd(movie: TmdbSearchMovie) {
+    const key = mediaKey(movie);
     if (
-      recommendations.some((m) => m.tmdbId === movie.tmdbId) ||
-      (includeSeed && seedDetails?.tmdbId === movie.tmdbId)
+      recommendations.some((m) => mediaKey(m) === key) ||
+      (includeSeed && seedDetails && mediaKey(seedDetails) === key)
     ) {
       setRemovedIds((prev) => {
         const next = new Set(prev);
-        next.delete(movie.tmdbId);
+        next.delete(key);
         return next;
       });
       return;
@@ -545,7 +582,10 @@ export function AppShell({
       const res = await fetch("/api/movies/lookup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tmdbId: movie.tmdbId }),
+        body: JSON.stringify({
+          tmdbId: movie.tmdbId,
+          mediaType: movie.mediaType ?? "movie",
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not add movie");
@@ -561,9 +601,10 @@ export function AppShell({
   async function fetchFreshReplacements(opts: {
     capturedVersion: number;
     seedMovieId: number;
+    seedMediaType: MediaType;
     seedTitle: string;
     activeKept: CuratedMovie[];
-    excludeTmdbIds: number[];
+    excludeKeys: string[];
     excludeTitles: string[];
   }): Promise<CuratedMovie[]> {
     const res = await fetch("/api/recommend", {
@@ -571,6 +612,8 @@ export function AppShell({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         seedTmdbId: opts.seedMovieId,
+        seedMediaType: opts.seedMediaType,
+        includeDocSeries,
         vibePrompt: vibePrompt.trim() || undefined,
         qaHistory: qaHistory.length > 0 ? qaHistory : undefined,
         currentKeptMovies: opts.activeKept.map((m) => ({
@@ -580,14 +623,14 @@ export function AppShell({
         count: 4,
         minReleaseYear,
         maxReleaseYear,
-        excludeTmdbIds: opts.excludeTmdbIds,
+        excludeKeys: opts.excludeKeys,
         excludeTitles: opts.excludeTitles,
       }),
     });
     const data = await res.json();
     if (!res.ok) {
       if (data.code === "AI_LOCKED") setShowAiVault(true);
-      throw new Error(data.error || "Could not propose a replacement movie");
+      throw new Error(data.error || "Could not propose a replacement");
     }
 
     if (sessionVersionRef.current !== opts.capturedVersion) {
@@ -603,15 +646,15 @@ export function AppShell({
       });
     }
 
-    const knownIds = new Set<number>([
-      opts.seedMovieId,
-      ...recommendationsRef.current.map((m) => m.tmdbId),
+    const knownKeys = new Set<string>([
+      mediaKey({ tmdbId: opts.seedMovieId, mediaType: opts.seedMediaType }),
+      ...recommendationsRef.current.map((m) => mediaKey(m)),
       ...removedIdsRef.current,
     ]);
     const bounds = { minReleaseYear, maxReleaseYear };
     return payload.recommendations.filter(
       (m) =>
-        !knownIds.has(m.tmdbId) &&
+        !knownKeys.has(mediaKey(m)) &&
         isYearWithinBounds(m.releaseYear, bounds)
     );
   }
@@ -619,14 +662,15 @@ export function AppShell({
   function appendToReplacementQueue(extras: CuratedMovie[]) {
     if (extras.length === 0) return;
     setReplacementQueue((prev) => {
-      const seen = new Set<number>([
-        ...prev.map((m) => m.tmdbId),
-        ...recommendationsRef.current.map((m) => m.tmdbId),
+      const seen = new Set<string>([
+        ...prev.map((m) => mediaKey(m)),
+        ...recommendationsRef.current.map((m) => mediaKey(m)),
         ...removedIdsRef.current,
       ]);
       const additions = extras.filter((m) => {
-        if (seen.has(m.tmdbId)) return false;
-        seen.add(m.tmdbId);
+        const key = mediaKey(m);
+        if (seen.has(key)) return false;
+        seen.add(key);
         return true;
       });
       const next = [...prev, ...additions];
@@ -642,13 +686,13 @@ export function AppShell({
       const currentRecs = recommendationsRef.current;
       const currentRemoved = removedIdsRef.current;
       const currentQueue = replacementQueueRef.current;
-      const excludeTmdbIds = Array.from(
+      const excludeKeys = Array.from(
         new Set([
-          selectedSeed.tmdbId,
-          ...(seedDetails ? [seedDetails.tmdbId] : []),
-          ...currentRecs.map((m) => m.tmdbId),
+          mediaKey(selectedSeed),
+          ...(seedDetails ? [mediaKey(seedDetails)] : []),
+          ...currentRecs.map((m) => mediaKey(m)),
           ...currentRemoved,
-          ...currentQueue.map((m) => m.tmdbId),
+          ...currentQueue.map((m) => mediaKey(m)),
         ])
       );
       const excludeTitles = Array.from(
@@ -659,13 +703,14 @@ export function AppShell({
           ...currentQueue.map((m) => m.title),
         ])
       );
-      const activeKept = currentRecs.filter((m) => !currentRemoved.has(m.tmdbId));
+      const activeKept = currentRecs.filter((m) => !currentRemoved.has(mediaKey(m)));
       const fresh = await fetchFreshReplacements({
         capturedVersion,
         seedMovieId: selectedSeed.tmdbId,
+        seedMediaType: selectedSeed.mediaType ?? "movie",
         seedTitle: selectedSeed.title,
         activeKept,
-        excludeTmdbIds,
+        excludeKeys,
         excludeTitles,
       });
       if (sessionVersionRef.current === capturedVersion && fresh.length > 0) {
@@ -684,10 +729,11 @@ export function AppShell({
     movie: CuratedMovie,
     originalActiveIndex: number
   ) {
+    const movieKey = mediaKey(movie);
     if (!selectedSeed) {
       setRemovedIds((prev) => {
         const next = new Set(prev);
-        next.add(movie.tmdbId);
+        next.add(movieKey);
         removedIdsRef.current = next;
         return next;
       });
@@ -698,15 +744,15 @@ export function AppShell({
     const swapId = `swap-${++swapSeqRef.current}`;
     const currentRecs = recommendationsRef.current;
     const nextRemoved = new Set(removedIdsRef.current);
-    nextRemoved.add(movie.tmdbId);
+    nextRemoved.add(movieKey);
     removedIdsRef.current = nextRemoved;
     setRemovedIds(nextRemoved);
     setReplacementNotice(null);
 
-    const excludedForQueue = new Set<number>([
-      selectedSeed.tmdbId,
-      ...(seedDetails ? [seedDetails.tmdbId] : []),
-      ...currentRecs.map((m) => m.tmdbId),
+    const excludedForQueue = new Set<string>([
+      mediaKey(selectedSeed),
+      ...(seedDetails ? [mediaKey(seedDetails)] : []),
+      ...currentRecs.map((m) => mediaKey(m)),
       ...nextRemoved,
     ]);
 
@@ -717,12 +763,13 @@ export function AppShell({
     );
 
     if (picked) {
+      const pickedKey = mediaKey(picked);
       replacementQueueRef.current = remainingQueue;
       setReplacementQueue(remainingQueue);
 
       const nextRecs = insertReplacementAtRemovedMovie(
         recommendationsRef.current,
-        movie.tmdbId,
+        movieKey,
         picked
       );
       recommendationsRef.current = nextRecs;
@@ -730,7 +777,7 @@ export function AppShell({
 
       setRecentlyReplacedIds((prev) => {
         const next = new Set(prev);
-        next.add(picked.tmdbId);
+        next.add(pickedKey);
         return next;
       });
 
@@ -738,7 +785,7 @@ export function AppShell({
         id: swapId,
         removedMovie: movie,
         originalActiveIndex,
-        replacementTmdbId: picked.tmdbId,
+        replacementKey: pickedKey,
         replacementTitle: picked.title,
         status: "replaced",
       };
@@ -756,7 +803,7 @@ export function AppShell({
       id: swapId,
       removedMovie: movie,
       originalActiveIndex,
-      replacementTmdbId: null,
+      replacementKey: null,
       replacementTitle: null,
       status: "replacing",
     };
@@ -764,13 +811,13 @@ export function AppShell({
     removalHistoryRef.current = nextHistory;
     setRemovalHistory(nextHistory);
 
-    const excludeTmdbIds = Array.from(
+    const excludeKeys = Array.from(
       new Set([
-        selectedSeed.tmdbId,
-        ...(seedDetails ? [seedDetails.tmdbId] : []),
-        ...currentRecs.map((m) => m.tmdbId),
+        mediaKey(selectedSeed),
+        ...(seedDetails ? [mediaKey(seedDetails)] : []),
+        ...currentRecs.map((m) => mediaKey(m)),
         ...nextRemoved,
-        ...remainingQueue.map((m) => m.tmdbId),
+        ...remainingQueue.map((m) => mediaKey(m)),
       ])
     );
     const excludeTitles = Array.from(
@@ -781,15 +828,16 @@ export function AppShell({
         ...remainingQueue.map((m) => m.title),
       ])
     );
-    const activeKept = currentRecs.filter((m) => !nextRemoved.has(m.tmdbId));
+    const activeKept = currentRecs.filter((m) => !nextRemoved.has(mediaKey(m)));
 
     try {
       const fresh = await fetchFreshReplacements({
         capturedVersion,
         seedMovieId: selectedSeed.tmdbId,
+        seedMediaType: selectedSeed.mediaType ?? "movie",
         seedTitle: selectedSeed.title,
         activeKept,
-        excludeTmdbIds,
+        excludeKeys,
         excludeTitles,
       });
 
@@ -802,10 +850,11 @@ export function AppShell({
 
       if (fresh.length > 0) {
         const [replacement, ...spares] = fresh;
+        const replacementKey = mediaKey(replacement);
         setRecommendations((prev) => {
           const next = insertReplacementAtRemovedMovie(
             prev,
-            movie.tmdbId,
+            movieKey,
             replacement
           );
           recommendationsRef.current = next;
@@ -814,7 +863,7 @@ export function AppShell({
         appendToReplacementQueue(spares);
         setRecentlyReplacedIds((prev) => {
           const next = new Set(prev);
-          next.add(replacement.tmdbId);
+          next.add(replacementKey);
           return next;
         });
         setRemovalHistory((prev) => {
@@ -822,7 +871,7 @@ export function AppShell({
             rec.id === swapId
               ? {
                   ...rec,
-                  replacementTmdbId: replacement.tmdbId,
+                  replacementKey,
                   replacementTitle: replacement.title,
                   status: "replaced" as const,
                 }
@@ -840,7 +889,7 @@ export function AppShell({
           return next;
         });
         setReplacementNotice(
-          "No additional movies matched your current filters — you can undo or widen your year range."
+          "No additional titles matched your current filters — you can undo or widen your year range."
         );
       }
     } catch (err) {
@@ -867,14 +916,14 @@ export function AppShell({
 
   function handleRevertRemoval(target: {
     swapId?: string;
-    removedTmdbId?: number;
+    removedKey?: string;
   }) {
     const history = removalHistoryRef.current;
     const match = target.swapId
       ? history.find((r) => r.id === target.swapId)
       : [...history]
           .reverse()
-          .find((r) => r.removedMovie.tmdbId === target.removedTmdbId);
+          .find((r) => mediaKey(r.removedMovie) === target.removedKey);
 
     if (match && match.status === "replacing") {
       cancelledSwapIdsRef.current.add(match.id);
@@ -883,7 +932,7 @@ export function AppShell({
     const result = revertRemovalTransition(
       {
         recommendations: recommendationsRef.current,
-        removedIds: removedIdsRef.current,
+        removedKeys: removedIdsRef.current,
         removalHistory: removalHistoryRef.current,
         replacementQueue: replacementQueueRef.current,
       },
@@ -891,36 +940,36 @@ export function AppShell({
     );
 
     recommendationsRef.current = result.recommendations;
-    removedIdsRef.current = result.removedIds;
+    removedIdsRef.current = result.removedKeys;
     removalHistoryRef.current = result.removalHistory;
     replacementQueueRef.current = result.replacementQueue;
 
     setRecommendations(result.recommendations);
-    setRemovedIds(result.removedIds);
+    setRemovedIds(result.removedKeys);
     setRemovalHistory(result.removalHistory);
     setReplacementQueue(result.replacementQueue);
     setReplacementNotice(null);
 
-    if (result.revertedRecord?.replacementTmdbId != null) {
-      const replId = result.revertedRecord.replacementTmdbId;
+    if (result.revertedRecord?.replacementKey != null) {
+      const replKey = result.revertedRecord.replacementKey;
       setRecentlyReplacedIds((prev) => {
-        if (!prev.has(replId)) return prev;
+        if (!prev.has(replKey)) return prev;
         const next = new Set(prev);
-        next.delete(replId);
+        next.delete(replKey);
         return next;
       });
     }
   }
 
-  function moveActiveMovie(tmdbId: number, delta: number) {
-    const activeOrder = recommendations.filter((m) => !removedIds.has(m.tmdbId));
-    const idx = activeOrder.findIndex((m) => m.tmdbId === tmdbId);
+  function moveActiveMovie(targetKey: string, delta: number) {
+    const activeOrder = recommendations.filter((m) => !removedIds.has(mediaKey(m)));
+    const idx = activeOrder.findIndex((m) => mediaKey(m) === targetKey);
     const targetIdx = idx + delta;
     if (idx < 0 || targetIdx < 0 || targetIdx >= activeOrder.length) return;
 
-    const swapTargetId = activeOrder[targetIdx].tmdbId;
-    const fullIdxA = recommendations.findIndex((m) => m.tmdbId === tmdbId);
-    const fullIdxB = recommendations.findIndex((m) => m.tmdbId === swapTargetId);
+    const swapTargetKey = mediaKey(activeOrder[targetIdx]);
+    const fullIdxA = recommendations.findIndex((m) => mediaKey(m) === targetKey);
+    const fullIdxB = recommendations.findIndex((m) => mediaKey(m) === swapTargetKey);
     if (fullIdxA < 0 || fullIdxB < 0) return;
 
     const next = [...recommendations];
@@ -935,14 +984,14 @@ export function AppShell({
       return;
     }
 
-    const activeOrder = recommendations.filter((m) => !removedIds.has(m.tmdbId));
+    const activeOrder = recommendations.filter((m) => !removedIds.has(mediaKey(m)));
     const moved = activeOrder[dragIndex];
     if (!moved) return;
 
     activeOrder.splice(dragIndex, 1);
     activeOrder.splice(targetActiveIdx, 0, moved);
 
-    const removed = recommendations.filter((m) => removedIds.has(m.tmdbId));
+    const removed = recommendations.filter((m) => removedIds.has(mediaKey(m)));
     setRecommendations([...activeOrder, ...removed]);
     setDragIndex(null);
     setDragOverIndex(null);
@@ -960,8 +1009,14 @@ export function AppShell({
     const fallbackPoster =
       detail.seedPosterUrl ?? seedItem?.posterUrl ?? null;
 
+    const seedMediaType: MediaType =
+      detail.seedMediaType ?? seedItem?.mediaType ?? "movie";
     setSelectedSeed({
       tmdbId: fallbackTmdbId,
+      mediaType: seedMediaType,
+      isDocumentary:
+        seedMediaType === "tv" ||
+        Boolean(seedItem?.genres?.some((g) => g.toLowerCase() === "documentary")),
       title: fallbackTitle,
       originalTitle: fallbackTitle,
       releaseYear: fallbackYear,
@@ -972,6 +1027,9 @@ export function AppShell({
       voteCount: 0,
     });
     setSeedDetails(seedItem);
+    setIncludeDocSeries(
+      seedMediaType === "tv" || detail.items.some((i) => i.mediaType === "tv")
+    );
     setIncludeSeed(Boolean(seedItem));
     setRecommendations(recItems);
     setRemovedIds(new Set());
@@ -1021,6 +1079,7 @@ export function AppShell({
                   title: finalTitle,
                   description: listDescription.trim(),
                   seedTmdbId: seedDetails?.tmdbId ?? selectedSeed?.tmdbId ?? null,
+                  seedMediaType: seedDetails?.mediaType ?? selectedSeed?.mediaType ?? "movie",
                   seedTitle: seedDetails?.title ?? selectedSeed?.title ?? null,
                   seedYear:
                     seedDetails?.releaseYear ?? selectedSeed?.releaseYear ?? null,
@@ -1061,7 +1120,7 @@ export function AppShell({
   }
 
   const activeRecommendations = useMemo(
-    () => recommendations.filter((m) => !removedIds.has(m.tmdbId)),
+    () => recommendations.filter((m) => !removedIds.has(mediaKey(m))),
     [recommendations, removedIds]
   );
 
@@ -1209,6 +1268,7 @@ export function AppShell({
                         movies: publishedList.items.map((item) => ({
                           imdbId: item.imdbId,
                           tmdbId: item.tmdbId,
+                          mediaType: item.mediaType ?? "movie",
                         })),
                       })
                     }
@@ -1256,11 +1316,11 @@ export function AppShell({
                     Leave with a Watchlist.
                   </h1>
                   <p className="hero-subtitle">
-                    AI-powered movie discovery that pulls similar titles with
-                    IMDb, Rotten Tomatoes, and Metacritic scores. Curate your
-                    lineup in a clean visual review grid and sync finished lists
-                    straight to Nuvio or Stremio Player - with optional MDBList
-                    support.
+                    AI-powered discovery for movies, documentaries, and
+                    docuseries with IMDb, Rotten Tomatoes, and Metacritic
+                    scores. Curate your lineup in a clean visual review grid
+                    and sync finished lists straight to Nuvio or Stremio Player
+                    - with optional MDBList support.
                   </p>
                 </>
               ) : null}
@@ -1269,8 +1329,8 @@ export function AppShell({
                 id="seed-movie-search"
                 placeholder={
                   selectedSeed
-                    ? "Switch to a different seed movie..."
-                    : "Type a movie title (e.g. Inception, Prisoners, Parasite)…"
+                    ? "Switch to a different movie, documentary, or docuseries..."
+                    : "Search a movie, documentary, or docuseries (e.g. Inception, Free Solo, Planet Earth)…"
                 }
                 compact={Boolean(selectedSeed)}
                 onSelect={selectSeedMovie}
@@ -1379,8 +1439,13 @@ export function AppShell({
                               selectedSeed.releaseYear ||
                               "TBA"}
                           </span>
-                          {seedDetails?.runtimeMinutes ? (
-                            <span>· {seedDetails.runtimeMinutes} min</span>
+                          {(seedDetails?.mediaType ?? selectedSeed.mediaType) === "tv" ? (
+                            <span className="media-type-pill doc-series">Doc Series</span>
+                          ) : selectedSeed.isDocumentary ? (
+                            <span className="media-type-pill doc-film">Documentary</span>
+                          ) : null}
+                          {seedDetails ? (
+                            <span>{formatSeriesMeta(seedDetails)}</span>
                           ) : null}
                           {seedDetails?.genres?.length ? (
                             <span>· {seedDetails.genres.slice(0, 3).join(", ")}</span>
@@ -1509,7 +1574,7 @@ export function AppShell({
                       ) : null}
 
                       <div className="control-group">
-                        <span className="control-label">Movies</span>
+                        <span className="control-label">Titles</span>
                         <div className="segmented" role="group" aria-label="Pick count">
                           {([8, 12, 16] as const).map((n) => (
                             <button
@@ -1522,6 +1587,23 @@ export function AppShell({
                             </button>
                           ))}
                         </div>
+                      </div>
+
+                      <div className="control-group">
+                        <span className="control-label">Docuseries</span>
+                        <button
+                          type="button"
+                          className={`toggle-chip ${includeDocSeries ? "on" : ""}`}
+                          onClick={() => {
+                            setIncludeDocSeries((v) => !v);
+                            replacementQueueRef.current = [];
+                            setReplacementQueue([]);
+                          }}
+                          title="Include matching documentary series & miniseries"
+                        >
+                          {includeDocSeries ? <Check size={13} /> : <Plus size={13} />}
+                          Include Docuseries
+                        </button>
                       </div>
 
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
@@ -1917,13 +1999,13 @@ export function AppShell({
                         </div>
                       </div>
                       <div className="card-body">
-                        <span className="card-tag">Seed Movie</span>
+                        <span className="card-tag">
+                          {seedDetails.mediaType === "tv" ? "Seed Doc Series" : "Seed Movie"}
+                        </span>
                         <h3 className="card-title">{seedDetails.title}</h3>
                         <div className="card-sub">
                           {seedDetails.releaseYear || "TBA"}
-                          {seedDetails.runtimeMinutes
-                            ? ` · ${seedDetails.runtimeMinutes}m`
-                            : ""}
+                          {formatSeriesMeta(seedDetails)}
                         </div>
                         <RatingBadges
                           imdbRating={seedDetails.imdbRating}
@@ -1939,18 +2021,19 @@ export function AppShell({
                   ) : null}
 
                   {(() => {
-                    const replacingByRemovedId = new Map<number, RemovalRecord>();
+                    const replacingByRemovedKey = new Map<string, RemovalRecord>();
                     for (const rec of removalHistory) {
                       if (rec.status === "replacing") {
-                        replacingByRemovedId.set(rec.removedMovie.tmdbId, rec);
+                        replacingByRemovedKey.set(mediaKey(rec.removedMovie), rec);
                       }
                     }
                     const activeCountBefore = (includeSeed && seedDetails?.imdbId ? 2 : 1);
                     let activeCursor = 0;
 
                     return recommendations.map((movie) => {
-                      if (removedIds.has(movie.tmdbId)) {
-                        const pending = replacingByRemovedId.get(movie.tmdbId);
+                      const itemKey = mediaKey(movie);
+                      if (removedIds.has(itemKey)) {
+                        const pending = replacingByRemovedKey.get(itemKey);
                         if (!pending) return null;
                         return (
                           <article
@@ -1996,11 +2079,11 @@ export function AppShell({
 
                       const idx = activeCursor++;
                       const displayRank = activeCountBefore + idx;
-                      const isReplacement = recentlyReplacedIds.has(movie.tmdbId);
+                      const isReplacement = recentlyReplacedIds.has(itemKey);
 
                       return (
                         <article
-                          key={movie.tmdbId}
+                          key={itemKey}
                           draggable
                           onDragStart={() => setDragIndex(idx)}
                           onDragOver={(e) => {
@@ -2041,6 +2124,9 @@ export function AppShell({
                             {isReplacement ? (
                               <span className="card-new-badge">New pick</span>
                             ) : null}
+                            {movie.mediaType === "tv" ? (
+                              <span className="card-series-badge">Doc Series</span>
+                            ) : null}
                             <div className="card-actions-overlay">
                               <button
                                 type="button"
@@ -2064,9 +2150,7 @@ export function AppShell({
                             <h3 className="card-title">{movie.title}</h3>
                             <div className="card-sub">
                               {movie.releaseYear || "TBA"}
-                              {movie.runtimeMinutes
-                                ? ` · ${movie.runtimeMinutes}m`
-                                : ""}
+                              {formatSeriesMeta(movie)}
                               {movie.genres[0] ? ` · ${movie.genres[0]}` : ""}
                             </div>
                             <RatingBadges
@@ -2094,7 +2178,7 @@ export function AppShell({
                                   type="button"
                                   className="icon-btn"
                                   disabled={idx === 0}
-                                  onClick={() => moveActiveMovie(movie.tmdbId, -1)}
+                                  onClick={() => moveActiveMovie(itemKey, -1)}
                                   aria-label={`Move ${movie.title} earlier`}
                                   title="Move earlier"
                                 >
@@ -2104,7 +2188,7 @@ export function AppShell({
                                   type="button"
                                   className="icon-btn"
                                   disabled={idx === activeRecommendations.length - 1}
-                                  onClick={() => moveActiveMovie(movie.tmdbId, 1)}
+                                  onClick={() => moveActiveMovie(itemKey, 1)}
                                   aria-label={`Move ${movie.title} later`}
                                   title="Move later"
                                 >
@@ -2126,19 +2210,20 @@ export function AppShell({
                     </div>
                     <div className="movie-grid">
                       {removedMovies.map((movie) => {
+                        const movieKey = mediaKey(movie);
                         const swapRec = [...removalHistory]
                           .reverse()
-                          .find((r) => r.removedMovie.tmdbId === movie.tmdbId);
+                          .find((r) => mediaKey(r.removedMovie) === movieKey);
                         const hasActiveReplacement =
-                          swapRec?.replacementTmdbId != null &&
+                          swapRec?.replacementKey != null &&
                           swapRec.replacementTitle &&
-                          !removedIds.has(swapRec.replacementTmdbId) &&
+                          !removedIds.has(swapRec.replacementKey) &&
                           recommendations.some(
-                            (m) => m.tmdbId === swapRec.replacementTmdbId
+                            (m) => mediaKey(m) === swapRec.replacementKey
                           );
                         return (
                           <article
-                            key={`removed-${movie.tmdbId}`}
+                            key={`removed-${movieKey}`}
                             className="movie-card removed"
                           >
                             <div className="card-poster-wrap">
@@ -2159,6 +2244,7 @@ export function AppShell({
                               <h3 className="card-title">{movie.title}</h3>
                               <div className="card-sub">
                                 {movie.releaseYear || "TBA"}
+                                {movie.mediaType === "tv" ? " · Doc Series" : ""}
                               </div>
                               {hasActiveReplacement ? (
                                 <div className="card-replaced-note">
@@ -2172,7 +2258,7 @@ export function AppShell({
                                   style={{ width: "100%" }}
                                   onClick={() =>
                                     handleRevertRemoval({
-                                      removedTmdbId: movie.tmdbId,
+                                      removedKey: movieKey,
                                     })
                                   }
                                 >
@@ -2214,6 +2300,7 @@ export function AppShell({
                           movies: keptMovies.map((m) => ({
                             imdbId: m.imdbId,
                             tmdbId: m.tmdbId,
+                            mediaType: m.mediaType ?? "movie",
                           })),
                         });
                       }}

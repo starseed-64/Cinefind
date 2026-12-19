@@ -16,11 +16,13 @@ import {
   Tv,
   X,
 } from "lucide-react";
-import type {
-  CuratedMovie,
-  MovieListDetail,
-  MovieListSummary,
-  TmdbSearchMovie,
+import {
+  mediaKey,
+  type CuratedMovie,
+  type MediaType,
+  type MovieListDetail,
+  type MovieListSummary,
+  type TmdbSearchMovie,
 } from "@/lib/types";
 import { MovieSearchBox } from "./MovieSearchBox";
 import { RatingBadges } from "./RatingBadges";
@@ -31,7 +33,7 @@ interface MyListsViewProps {
   onOpenPushModal: (payload: {
     listId: string;
     listTitle: string;
-    movies: Array<{ imdbId: string; tmdbId: number }>;
+    movies: Array<{ imdbId: string; tmdbId: number; mediaType?: MediaType }>;
   }) => void;
   onLoadIntoStudio: (detail: MovieListDetail) => void;
   onStartCurating: () => void;
@@ -111,19 +113,23 @@ export function MyListsView({
     setDraftItems(next);
   }
 
-  function removeDraftItem(tmdbId: number) {
-    setDraftItems((prev) => prev.filter((item) => item.tmdbId !== tmdbId));
+  function removeDraftItem(targetKey: string) {
+    setDraftItems((prev) => prev.filter((item) => mediaKey(item) !== targetKey));
   }
 
   async function handleManualAdd(movie: TmdbSearchMovie) {
-    if (draftItems.some((m) => m.tmdbId === movie.tmdbId)) return;
+    const key = mediaKey(movie);
+    if (draftItems.some((m) => mediaKey(m) === key)) return;
     setAddingManual(true);
     setError(null);
     try {
       const res = await fetch("/api/movies/lookup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tmdbId: movie.tmdbId }),
+        body: JSON.stringify({
+          tmdbId: movie.tmdbId,
+          mediaType: movie.mediaType ?? "movie",
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not add movie");
@@ -178,6 +184,7 @@ export function MyListsView({
         movies: detail.items.map((item) => ({
           imdbId: item.imdbId,
           tmdbId: item.tmdbId,
+          mediaType: item.mediaType ?? "movie",
         })),
       });
     } catch (err) {
@@ -468,7 +475,7 @@ export function MyListsView({
 
                         <div className="editor-items-list">
                           {draftItems.map((item, idx) => (
-                            <div key={item.tmdbId} className="editor-item-row">
+                            <div key={mediaKey(item)} className="editor-item-row">
                               <span className="editor-pos">{idx + 1}</span>
                               {item.posterUrl ? (
                                 <img
@@ -493,6 +500,14 @@ export function MyListsView({
                                   >
                                     ({item.releaseYear || "TBA"})
                                   </span>
+                                  {item.mediaType === "tv" ? (
+                                    <span
+                                      className="media-type-pill doc-series"
+                                      style={{ marginLeft: 8 }}
+                                    >
+                                      Series
+                                    </span>
+                                  ) : null}
                                 </div>
                                 <div className="editor-item-sub">
                                   <RatingBadges
@@ -527,7 +542,7 @@ export function MyListsView({
                                 <button
                                   type="button"
                                   className="icon-btn remove"
-                                  onClick={() => removeDraftItem(item.tmdbId)}
+                                  onClick={() => removeDraftItem(mediaKey(item))}
                                   aria-label={`Remove ${item.title}`}
                                 >
                                   <X size={14} />

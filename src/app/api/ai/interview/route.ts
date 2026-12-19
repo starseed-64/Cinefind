@@ -8,6 +8,8 @@ export const maxDuration = 60;
 
 const InterviewRequestSchema = z.object({
   seedTmdbId: z.number().int().positive(),
+  seedMediaType: z.enum(["movie", "tv"]).optional(),
+  includeDocSeries: z.boolean().optional(),
   round: z.number().int().min(1).max(4).optional(),
   minReleaseYear: z.number().int().min(1900).max(2030).nullable().optional(),
   maxReleaseYear: z.number().int().min(1900).max(2030).nullable().optional(),

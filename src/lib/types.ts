@@ -1,5 +1,13 @@
+export type MediaType = "movie" | "tv";
+
+export function mediaKey(item: { mediaType?: MediaType; tmdbId: number }): string {
+  return `${item.mediaType ?? "movie"}:${item.tmdbId}`;
+}
+
 export interface TmdbSearchMovie {
   tmdbId: number;
+  mediaType?: MediaType;
+  isDocumentary?: boolean;
   title: string;
   originalTitle: string;
   releaseYear: string;
@@ -18,6 +26,9 @@ export interface MovieRatings {
 
 export interface CuratedMovie {
   tmdbId: number;
+  mediaType?: MediaType;
+  seasonCount?: number | null;
+  episodeCount?: number | null;
   imdbId: string;
   title: string;
   releaseYear: string;
@@ -41,6 +52,7 @@ export interface MovieListSummary {
   title: string;
   description: string;
   seedTmdbId: number | null;
+  seedMediaType?: MediaType;
   seedTitle: string | null;
   seedYear: string | null;
   seedPosterUrl: string | null;
@@ -52,6 +64,8 @@ export interface MovieListSummary {
   createdAt: string;
   updatedAt: string;
   itemCount: number;
+  movieCount?: number;
+  seriesCount?: number;
   previewPosters: string[];
 }
 
@@ -68,6 +82,7 @@ export interface MovieListDetail {
   title: string;
   description: string;
   seedTmdbId: number | null;
+  seedMediaType?: MediaType;
   seedTitle: string | null;
   seedYear: string | null;
   seedPosterUrl: string | null;
@@ -114,7 +129,7 @@ export interface MdblistUserList {
 }
 
 export interface StremioCatalog {
-  type: "movie";
+  type: "movie" | "series";
   id: string;
   name: string;
   extra?: Array<{ name: string; isRequired?: boolean; options?: string[] }>;
@@ -140,7 +155,7 @@ export interface StremioManifest {
 
 export interface StremioMeta {
   id: string;
-  type: "movie";
+  type: "movie" | "series";
   name: string;
   poster?: string;
   posterShape?: "poster" | "square" | "landscape";

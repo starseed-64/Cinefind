@@ -9,12 +9,12 @@ import {
   Send,
   X,
 } from "lucide-react";
-import type { MdblistUserList } from "@/lib/types";
+import type { MdblistUserList, MediaType } from "@/lib/types";
 
 interface MdblistPushModalProps {
   listId?: string;
   listTitle: string;
-  movies: Array<{ imdbId: string; tmdbId: number }>;
+  movies: Array<{ imdbId: string; tmdbId: number; mediaType?: MediaType }>;
   onClose: () => void;
   onSynced?: (targetLabel: string) => void;
 }
@@ -111,9 +111,9 @@ export function MdblistPushModal({
 
       setResult({
         targetLabel: data.targetLabel,
-        added: data.added?.movies ?? 0,
-        existing: data.existing?.movies ?? 0,
-        notFound: data.notFound?.movies ?? 0,
+        added: (data.added?.movies ?? 0) + (data.added?.shows ?? 0),
+        existing: (data.existing?.movies ?? 0) + (data.existing?.shows ?? 0),
+        notFound: (data.notFound?.movies ?? 0) + (data.notFound?.shows ?? 0),
       });
       onSynced?.(data.targetLabel);
     } catch (err) {

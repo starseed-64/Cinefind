@@ -1,4 +1,4 @@
-import type { MdblistUserList } from "./types";
+import type { MdblistUserList, MediaType } from "./types";
 
 const MDBLIST_BASE = "https://api.mdblist.com";
 
@@ -75,26 +75,35 @@ export async function getMdblistUserLists(apiKey: string): Promise<{
 async function modifyListEndpoint(
   apiKey: string,
   path: string,
-  movies: Array<{ imdbId: string; tmdbId?: number }>
+  items: Array<{ imdbId: string; tmdbId?: number; mediaType?: MediaType }>
 ): Promise<MdblistModifyResult> {
   if (!apiKey?.trim()) {
     throw new Error(
       "Add your MDBList API key in Nuvio & Stremio Setup to sync lists."
     );
   }
-  const payload = {
-    movies: movies
-      .filter((m) => m.imdbId && m.imdbId.startsWith("tt"))
-      .map((m) => ({ imdb: m.imdbId })),
-  };
+  const validItems = items.filter((m) => m.imdbId && m.imdbId.startsWith("tt"));
+  const movieEntries = validItems
+    .filter((m) => m.mediaType !== "tv")
+    .map((m) => ({ imdb: m.imdbId }));
+  const showEntries = validItems
+    .filter((m) => m.mediaType === "tv")
+    .map((m) => ({ imdb: m.imdbId }));
 
-  if (payload.movies.length === 0) {
+  if (movieEntries.length === 0 && showEntries.length === 0) {
     return {
       added: { movies: 0, shows: 0 },
       existing: { movies: 0, shows: 0 },
       notFound: { movies: 0, shows: 0 },
     };
   }
+
+  const payload: {
+    movies?: Array<{ imdb: string }>;
+    shows?: Array<{ imdb: string }>;
+  } = {};
+  if (movieEntries.length > 0) payload.movies = movieEntries;
+  if (showEntries.length > 0) payload.shows = showEntries;
 
   const res = await fetch(
     `${MDBLIST_BASE}${path}?apikey=${encodeURIComponent(apiKey.trim())}`,
@@ -141,14 +150,14 @@ async function modifyListEndpoint(
 export async function pushToMdblistStaticList(
   apiKey: string,
   listId: number,
-  movies: Array<{ imdbId: string; tmdbId?: number }>
+  movies: Array<{ imdbId: string; tmdbId?: number; mediaType?: MediaType }>
 ): Promise<MdblistModifyResult> {
   return modifyListEndpoint(apiKey, `/lists/${listId}/items/add`, movies);
 }
 
 export async function pushToMdblistWatchlist(
   apiKey: string,
-  movies: Array<{ imdbId: string; tmdbId?: number }>
+  movies: Array<{ imdbId: string; tmdbId?: number; mediaType?: MediaType }>
 ): Promise<MdblistModifyResult> {
   return modifyListEndpoint(apiKey, "/watchlist/items/add", movies);
 }

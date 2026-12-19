@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Film, Loader2, Search, Star, X } from "lucide-react";
-import type { TmdbSearchMovie } from "@/lib/types";
+import { mediaKey, type TmdbSearchMovie } from "@/lib/types";
 
 interface MovieSearchBoxProps {
   placeholder?: string;
@@ -13,7 +13,7 @@ interface MovieSearchBoxProps {
 }
 
 export function MovieSearchBox({
-  placeholder = "Search any movie (e.g. Inception, Prisoners, Parasite)...",
+  placeholder = "Search movies, documentaries, or docuseries (e.g. Inception, Free Solo, Planet Earth)...",
   compact = false,
   onSelect,
   id = "movie-search-input",
@@ -135,7 +135,7 @@ export function MovieSearchBox({
           ) : (
             results.map((movie) => (
               <button
-                key={movie.tmdbId}
+                key={mediaKey(movie)}
                 type="button"
                 className="search-option"
                 onClick={() => handleChoose(movie)}
@@ -158,6 +158,11 @@ export function MovieSearchBox({
                   <div className="search-option-title">{movie.title}</div>
                   <div className="search-option-sub">
                     <span>{movie.releaseYear || "TBA"}</span>
+                    {movie.mediaType === "tv" ? (
+                      <span className="media-type-pill doc-series">Doc Series</span>
+                    ) : movie.isDocumentary ? (
+                      <span className="media-type-pill doc-film">Documentary</span>
+                    ) : null}
                     {movie.tmdbRating ? (
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
                         <Star size={11} fill="#e5a93b" color="#e5a93b" />

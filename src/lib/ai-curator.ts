@@ -15,11 +15,13 @@ import {
   isYearWithinBounds,
   normalizeYearBounds,
 } from "./year-bounds";
-import type {
-  CuratedMovie,
-  InterviewQAEntry,
-  InterviewResponse,
-  RecommendResponse,
+import {
+  mediaKey,
+  type CuratedMovie,
+  type InterviewQAEntry,
+  type InterviewResponse,
+  type MediaType,
+  type RecommendResponse,
 } from "./types";
 
 const InterviewSchema = z.object({
@@ -66,26 +68,34 @@ const CuratorResponseSchema = z.object({
   recommendations: z
     .array(
       z.object({
-        title: z.string().describe("Exact theatrical release title of the film."),
-        year: z.number().int().describe("4-digit theatrical release year."),
+        title: z.string().describe("Exact theatrical release or series title."),
+        year: z.number().int().describe("4-digit release or premiere year."),
+        mediaType: z
+          .enum(["movie", "tv"])
+          .optional()
+          .describe(
+            "Use 'movie' for feature films/documentary films, or 'tv' for documentary series / miniseries."
+          ),
         matchTag: z
           .string()
           .describe(
-            "Short 2-4 word vibe tag (e.g. 'Courtroom Thriller', 'Diplomatic Suspense')."
+            "Short 2-4 word vibe tag (e.g. 'Courtroom Thriller', 'Investigative Docuseries')."
           ),
         reason: z
           .string()
           .describe(
-            "One crisp, spoiler-free sentence explaining how this matches both the reference film and the user's preferences."
+            "One crisp, spoiler-free sentence explaining how this matches both the reference title and the user's preferences."
           ),
       })
     )
-    .describe("Ordered list of similar feature films, best matches first."),
+    .describe("Ordered list of similar recommendations, best matches first."),
 });
 
 export interface CurateOptions {
   userId: string | null;
   seedTmdbId: number;
+  seedMediaType?: MediaType;
+  includeDocSeries?: boolean;
   vibePrompt?: string;
   qaHistory?: InterviewQAEntry[];
   refineInstruction?: string;
@@ -94,14 +104,35 @@ export interface CurateOptions {
   minReleaseYear?: number | null;
   maxReleaseYear?: number | null;
   excludeTmdbIds?: number[];
+  excludeKeys?: string[];
   excludeTitles?: string[];
 }
 
+function mentionsDocumentary(parts: Array<string | undefined>): boolean {
+  return /\b(documentar|docuseries|docu-series|docu\b|non-?fiction)/i.test(
+    parts.filter(Boolean).join(" ")
+  );
+}
+
 function formatSeedContext(seedDetails: TmdbMovieFullDetails): string {
+  const typeLabel =
+    seedDetails.mediaType === "tv"
+      ? seedDetails.isDocumentary
+        ? "Reference documentary series"
+        : "Reference series"
+      : seedDetails.isDocumentary
+        ? "Reference documentary film"
+        : "Reference movie";
+  const episodeInfo =
+    seedDetails.mediaType === "tv" &&
+    (seedDetails.seasonCount || seedDetails.episodeCount)
+      ? `Format: ${seedDetails.seasonCount ?? "?"} season(s), ${seedDetails.episodeCount ?? "?"} episode(s)`
+      : null;
   return [
-    `Reference movie: "${seedDetails.title}" (${seedDetails.releaseYear || "Unknown year"})`,
+    `${typeLabel}: "${seedDetails.title}" (${seedDetails.releaseYear || "Unknown year"})`,
+    episodeInfo,
     seedDetails.directors.length > 0
-      ? `Director(s): ${seedDetails.directors.join(", ")}`
+      ? `${seedDetails.mediaType === "tv" ? "Creator(s)" : "Director(s)"}: ${seedDetails.directors.join(", ")}`
       : null,
     seedDetails.genres.length > 0
       ? `Genres: ${seedDetails.genres.join(", ")}`
@@ -188,6 +219,8 @@ async function generateStructuredWithFallback<T>(params: {
 export async function generateDiscoveryInterview(opts: {
   userId: string;
   seedTmdbId: number;
+  seedMediaType?: MediaType;
+  includeDocSeries?: boolean;
   priorQA?: InterviewQAEntry[];
   round?: number;
   minReleaseYear?: number | null;
@@ -203,7 +236,14 @@ export async function generateDiscoveryInterview(opts: {
   const modelId: string = aiHandle.modelId;
   const apiKeyForRedaction: string = aiHandle.apiKey;
 
-  const seedDetails = await getMovieFullDetails(opts.seedTmdbId);
+  const seedDetails = await getMovieFullDetails(
+    opts.seedTmdbId,
+    opts.seedMediaType ?? "movie"
+  );
+  const isDocMode =
+    seedDetails.isDocumentary ||
+    seedDetails.mediaType === "tv" ||
+    Boolean(opts.includeDocSeries);
   const round = opts.round && opts.round >= 2 ? opts.round : 1;
   const seedContext = formatSeedContext(seedDetails);
   const priorText = formatQaHistory(opts.priorQA);
@@ -211,7 +251,16 @@ export async function generateDiscoveryInterview(opts: {
 
   const prompt =
     round === 1
-      ? `${seedContext}
+      ? isDocMode
+        ? `${seedContext}
+${yearBoundsLabel ? `\nRelease-year boundary already selected by the user: ${yearBoundsLabel}.` : ""}
+
+Ask 3 crisp, insightful multi-select questions to nail down exactly what kind of documentaries (feature documentaries and/or documentary series) the user wants next based on "${seedDetails.title}".
+- Question 1 should isolate WHICH subject or documentary angle(s) they loved most (e.g., investigative journalism, true crime, biographical portrait, science/nature, sports, history, social issues).
+- Question 2 should explore storytelling style (archival deep-dive, fly-on-the-wall verité, interview-driven exposé, dramatic pacing vs. reflective/meditative).
+- Question 3 should cover format preference (standalone feature documentaries, bingeable multi-part documentary series / miniseries, or both) and discovery level. Do NOT ask about release year/era since the UI already shows a dedicated release-year boundary picker.
+Design every question so picking multiple options makes complete sense (set allowMultiple: true on every question). Keep options super clear, distinct, and fun to click.`
+        : `${seedContext}
 ${yearBoundsLabel ? `\nRelease-year boundary already selected by the user: ${yearBoundsLabel}.` : ""}
 
 Ask 3 crisp, insightful multi-select questions to nail down exactly what kind of movies the user wants next based on "${seedDetails.title}".
@@ -324,17 +373,39 @@ export async function curateSimilarMovies(
   const yearBounds = { minReleaseYear: minYear, maxReleaseYear: maxYear };
   const yearBoundsLabel = formatYearBoundsLabel(yearBounds);
   const candidateAsk = yearBoundsLabel ? targetCount + 10 : targetCount + 5;
-  const excludeTmdbSet = new Set<number>([
-    opts.seedTmdbId,
-    ...(opts.excludeTmdbIds ?? []),
-  ]);
   const excludeTitles = (opts.excludeTitles ?? []).filter(Boolean);
 
   const aiHandle = await resolveConfiguredAiModel(opts.userId);
-  const seedDetails = await getMovieFullDetails(opts.seedTmdbId);
+  const seedDetails = await getMovieFullDetails(
+    opts.seedTmdbId,
+    opts.seedMediaType ?? "movie"
+  );
+  const isDocMode =
+    seedDetails.isDocumentary ||
+    seedDetails.mediaType === "tv" ||
+    Boolean(opts.includeDocSeries) ||
+    mentionsDocumentary([
+      opts.vibePrompt,
+      opts.refineInstruction,
+      ...(opts.qaHistory ?? []).flatMap((q) => [
+        ...q.selectedOptions,
+        q.customNote ?? "",
+      ]),
+    ]);
+
+  const excludeKeySet = new Set<string>([
+    mediaKey(seedDetails),
+    ...(opts.excludeKeys ?? []),
+    ...(opts.excludeTmdbIds ?? []).map((id) =>
+      mediaKey({ tmdbId: id, mediaType: "movie" })
+    ),
+  ]);
 
   const seedMovieBase: CuratedMovie = {
     tmdbId: seedDetails.tmdbId,
+    mediaType: seedDetails.mediaType,
+    seasonCount: seedDetails.seasonCount,
+    episodeCount: seedDetails.episodeCount,
     imdbId: seedDetails.imdbId ?? "",
     title: seedDetails.title,
     releaseYear: seedDetails.releaseYear,
@@ -347,8 +418,11 @@ export async function curateSimilarMovies(
     imdbRating: null,
     rtScore: null,
     metacriticScore: null,
-    curatorReason: "The seed movie inspiring this curated list.",
-    matchTag: "Seed Movie",
+    curatorReason:
+      seedDetails.mediaType === "tv"
+        ? "The seed documentary series inspiring this curated list."
+        : "The seed movie inspiring this curated list.",
+    matchTag: seedDetails.mediaType === "tv" ? "Seed Doc Series" : "Seed Movie",
     isSeed: true,
   };
 
@@ -396,25 +470,28 @@ export async function curateSimilarMovies(
         model,
         schema: CuratorResponseSchema,
         system: [
-          "You are an expert cinema curator creating hyper-targeted movie recommendation lists for a film lover.",
-          "Honor the user's guided discovery answers and refinement notes above everything else—if they leaned toward courtroom thrillers, espionage, slow-burn procedurals, or a specific mood from the reference film, weight your picks strongly in that exact direction while preserving what made the reference film great.",
-          "Only recommend real, released feature films (no TV series, no shorts, no unreleased movies).",
+          "You are an expert cinema and documentary curator creating hyper-targeted watchlist recommendations.",
+          "Honor the user's guided discovery answers and refinement notes above everything else—if they leaned toward courtroom thrillers, espionage, slow-burn procedurals, or a specific documentary angle, weight your picks strongly in that exact direction.",
+          isDocMode
+            ? "For documentaries, recommend BOTH feature documentary films (mediaType: 'movie') AND documentary series / miniseries (mediaType: 'tv') whenever a docuseries genuinely matches what the user is looking for. Only recommend real, released documentaries and docuseries (no scripted fiction TV shows)."
+            : "Only recommend real, released feature films (mediaType: 'movie'; no TV series, no shorts, no unreleased movies).",
           yearBoundsLabel
-            ? `Strictly obey the release-year boundary (${yearBoundsLabel}); never recommend films older or newer than allowed.`
+            ? `Strictly obey the release-year boundary (${yearBoundsLabel}); never recommend titles older or newer than allowed.`
             : null,
-          "Keep each curator reason to ONE vivid, spoiler-free sentence linking it to both the reference film and the user's preferences.",
+          "Keep each curator reason to ONE vivid, spoiler-free sentence linking it to both the reference title and the user's preferences.",
         ]
           .filter(Boolean)
           .join(" "),
-        prompt: `${contextLines}\n\nRecommend exactly ${candidateAsk} distinct feature films ordered from strongest match to most adventurous pick. Also propose a crisp, evocative list title (3-6 words) reflecting their chosen angle.`,
+        prompt: `${contextLines}\n\nRecommend exactly ${candidateAsk} distinct ${isDocMode ? "documentary films and/or documentary series (set mediaType to 'movie' or 'tv' for each)" : "feature films"} ordered from strongest match to most adventurous pick. Also propose a crisp, evocative list title (3-6 words) reflecting their chosen angle.`,
         jsonShapeHint: JSON.stringify({
           suggestedListTitle: "Evocative 3-6 Word List Title",
           recommendations: [
             {
-              title: "Exact Movie Title",
+              title: "Exact Title",
               year: 2012,
-              matchTag: "Courtroom Thriller",
-              reason: "One crisp, spoiler-free sentence linking to the reference movie and preferences.",
+              mediaType: isDocMode ? "tv" : "movie",
+              matchTag: isDocMode ? "Investigative Docuseries" : "Courtroom Thriller",
+              reason: "One crisp, spoiler-free sentence linking to the reference title and preferences.",
             },
           ],
         }),
@@ -426,13 +503,18 @@ export async function curateSimilarMovies(
 
       const aiCandidates = output?.recommendations ?? [];
       const resolvedResults = await Promise.allSettled(
-        aiCandidates.map((rec) => resolveCandidateMovie(rec.title, rec.year))
+        aiCandidates.map((rec) =>
+          resolveCandidateMovie(rec.title, rec.year, {
+            preferredMediaType: rec.mediaType,
+            allowDocSeries: isDocMode,
+          })
+        )
       );
 
       const seenImdb = new Set<string>(
         seedDetails.imdbId ? [seedDetails.imdbId] : []
       );
-      const seenTmdb = new Set<number>(excludeTmdbSet);
+      const seenKeys = new Set<string>(excludeKeySet);
 
       for (let i = 0; i < aiCandidates.length; i++) {
         const rec = aiCandidates[i];
@@ -440,14 +522,15 @@ export async function curateSimilarMovies(
         if (settled.status !== "fulfilled" || !settled.value) continue;
 
         const resolved = settled.value;
-        if (seenTmdb.has(resolved.tmdbId) || seenImdb.has(resolved.imdbId)) {
+        const key = mediaKey(resolved);
+        if (seenKeys.has(key) || seenImdb.has(resolved.imdbId)) {
           continue;
         }
         if (!isYearWithinBounds(resolved.releaseYear, yearBounds)) {
           continue;
         }
 
-        seenTmdb.add(resolved.tmdbId);
+        seenKeys.add(key);
         seenImdb.add(resolved.imdbId);
 
         curatedMovies.push({
@@ -487,7 +570,7 @@ export async function curateSimilarMovies(
 
     const smartCandidates = await getSmartFallbackCandidates(
       seedDetails,
-      excludeTmdbSet,
+      excludeKeySet,
       candidateAsk,
       [
         opts.vibePrompt,
@@ -499,14 +582,15 @@ export async function curateSimilarMovies(
       ]
         .filter(Boolean)
         .join(" "),
-      yearBounds
+      yearBounds,
+      { includeDocSeries: isDocMode }
     );
 
     const resolvedFallback = await Promise.allSettled(
-      smartCandidates.map((c) => getBasicMovieWithImdbId(c.tmdbId))
+      smartCandidates.map((c) => getBasicMovieWithImdbId(c.tmdbId, c.mediaType))
     );
 
-    const seenTmdb = new Set<number>(excludeTmdbSet);
+    const seenKeys = new Set<string>(excludeKeySet);
     const seenImdb = new Set<string>(
       seedDetails.imdbId ? [seedDetails.imdbId] : []
     );
@@ -518,13 +602,14 @@ export async function curateSimilarMovies(
       const settled = resolvedFallback[i];
       if (settled.status !== "fulfilled" || !settled.value) continue;
       const resolved = settled.value;
-      if (seenTmdb.has(resolved.tmdbId) || seenImdb.has(resolved.imdbId)) {
+      const key = mediaKey(resolved);
+      if (seenKeys.has(key) || seenImdb.has(resolved.imdbId)) {
         continue;
       }
       if (!isYearWithinBounds(resolved.releaseYear, yearBounds)) {
         continue;
       }
-      seenTmdb.add(resolved.tmdbId);
+      seenKeys.add(key);
       seenImdb.add(resolved.imdbId);
 
       const sharedGenreNames = resolved.genres.filter((g) =>
@@ -542,8 +627,14 @@ export async function curateSimilarMovies(
         imdbRating: null,
         rtScore: null,
         metacriticScore: null,
-        curatorReason,
-        matchTag,
+        curatorReason:
+          resolved.mediaType === "tv" && !curatorReason.toLowerCase().includes("series")
+            ? `${curatorReason.replace(/\.$/, "")} (documentary series).`
+            : curatorReason,
+        matchTag:
+          resolved.mediaType === "tv" && !matchTag.toLowerCase().includes("series")
+            ? "Doc Series"
+            : matchTag,
         isSeed: false,
       });
 
