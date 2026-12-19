@@ -2317,11 +2317,6 @@ export function AppShell({
         )}
       </main>
 
-      <footer className="app-footer">
-        Cinephind · Powered by TMDB, OMDb, MDBList &amp; Vercel AI Gateway ·
-        Synced live to Nuvio &amp; Stremio Player
-      </footer>
-
       {pushModalData ? (
         <MdblistPushModal
           listId={pushModalData.listId}
