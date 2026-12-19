@@ -1101,6 +1101,9 @@ export function AppShell({
 
   return (
     <div className="app-shell">
+      {activeTab === "curate" && !selectedSeed ? (
+        <div className="launcher-wallpaper" aria-hidden="true" />
+      ) : null}
       <header className="topbar">
         <div className="topbar-inner">
           <button
