@@ -354,17 +354,17 @@ export function NuvioSetupView({
             <li className="step-item">
               <span className="step-num">3</span>
               <span>
-                The <strong>&ldquo;Latest Curated List&rdquo;</strong> row on your
-                Home screen updates automatically whenever you save a new list — no
-                reinstall needed.
+                Each active saved list appears as its own catalog row in Nuvio —
+                with no redundant &ldquo;Latest&rdquo; duplicate. Editing movies
+                in an existing list updates live automatically.
               </span>
             </li>
             <li className="step-item">
               <span className="step-num">4</span>
               <span>
-                When you want brand-new named list rows to appear as separate rows
-                on Nuvio&rsquo;s Home screen, tap <strong>Refresh / Reload Addons</strong>{" "}
-                inside Nuvio settings once.
+                Whenever you create, rename, hide, or delete a list, tap{" "}
+                <strong>Settings → Content &amp; Discovery → Addons → Refresh Addons</strong>{" "}
+                inside Nuvio once to sync your catalog rows.
               </span>
             </li>
             <li className="step-item">

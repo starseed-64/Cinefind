@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  getLatestActiveListForAddon,
   getMovieListBySlugForAddon,
   resolveAddonContextByToken,
 } from "@/lib/supabase";
@@ -59,9 +58,7 @@ export async function GET(
     const { catalogId, skip } = parseCatalogParams(slug);
     let list = null;
 
-    if (catalogId === "latest") {
-      list = await getLatestActiveListForAddon(addon.userId);
-    } else if (catalogId.startsWith("list-")) {
+    if (catalogId.startsWith("list-")) {
       const listSlug = catalogId.slice("list-".length);
       list = await getMovieListBySlugForAddon(addon.userId, listSlug);
     }

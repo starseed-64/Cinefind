@@ -32,19 +32,17 @@ export async function GET(
     }
 
     const activeLists = await listActiveListsForAddon(addon.userId);
-    const catalogs: StremioCatalog[] = [
-      {
-        type: "movie",
-        id: "latest",
-        name: "Latest Curated List",
-        extra: [{ name: "skip", isRequired: false }],
-      },
-    ];
+    const catalogs: StremioCatalog[] = [];
+    const seenIds = new Set<string>();
 
     for (const list of activeLists) {
+      if (list.itemCount <= 0) continue;
+      const id = `list-${list.slug}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
       catalogs.push({
         type: "movie",
-        id: `list-${list.slug}`,
+        id,
         name: list.title,
         extra: [{ name: "skip", isRequired: false }],
       });
@@ -56,7 +54,7 @@ export async function GET(
 
     const manifest: StremioManifest = {
       id: `com.cinephind.${addon.addonToken.slice(0, 10)}`,
-      version: `1.0.${addon.manifestVersion}`,
+      version: `1.1.${addon.manifestVersion}`,
       name: addon.addonName || "Cinephind Lists",
       description:
         "AI-curated movie lists from Cinephind, synced live to Nuvio Player.",

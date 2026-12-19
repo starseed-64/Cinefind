@@ -237,9 +237,8 @@ export function MyListsView({
         <div>
           <h1 className="page-title">My Cinephind Lists</h1>
           <p className="page-desc">
-            Every active list appears as a catalog row in Nuvio Player on your
-            Nvidia Shield. Your newest active list also updates the &ldquo;Latest
-            Curated List&rdquo; row automatically.
+            Every active list appears as its own catalog row in Nuvio Player on
+            your Nvidia Shield.
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={onStartCurating}>
