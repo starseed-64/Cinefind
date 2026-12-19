@@ -7,7 +7,7 @@
 <br />
 <br />
 
-### Start with one movie. Leave with a watchlist.
+### Start with one movie.<br />Leave with a watchlist.
 
 <br />
 
