@@ -1606,8 +1606,8 @@ export function AppShell({
       </main>
 
       <footer className="app-footer">
-        Cinephind · Powered by TMDB, OMDb, MDBList &amp; Encrypted AI Vault ·
-        Synced live to Nuvio Player
+        Cinephind · Powered by TMDB, OMDb, MDBList &amp; Vercel AI Gateway ·
+        Synced live to Nuvio &amp; Stremio Player
       </footer>
 
       {pushModalData ? (
