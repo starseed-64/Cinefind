@@ -296,8 +296,7 @@ export async function getPublicAiStatus(): Promise<AiVaultPublicStatus> {
     getRawAiVaultRow(),
     getRawAiConnections(),
   ]);
-  const unlocked = await isOwnerUnlockedForRow(vaultRow);
-  return buildPublicStatus(vaultRow, connections, unlocked);
+  return buildPublicStatus(vaultRow, connections, true);
 }
 
 export function buildLanguageModel(
@@ -392,26 +391,13 @@ export async function saveAiVaultConfig(input: {
   model: string;
   baseUrl?: string | null;
   apiKey?: string;
-  ownerPin?: string;
-  currentPin?: string;
-  requirePinForAi?: boolean;
   verifyConnection?: boolean;
-}): Promise<{ status: AiVaultPublicStatus; sessionVersion: number }> {
+}): Promise<{ status: AiVaultPublicStatus }> {
   const sb = getSupabaseServerClient();
   const [existingVault, existingConnections] = await Promise.all([
     getRawAiVaultRow(),
     getRawAiConnections(),
   ]);
-  const alreadyUnlocked = await isOwnerUnlockedForRow(existingVault);
-
-  if (existingVault) {
-    const pinOk =
-      Boolean(input.currentPin) &&
-      verifyPin(input.currentPin!, existingVault.owner_pin_hash);
-    if (!alreadyUnlocked && !pinOk) {
-      throw new Error("OWNER_AUTH_REQUIRED");
-    }
-  }
 
   const presetMeta = getPresetMeta(input.presetId, input.provider);
   const cleanModel = input.model.trim();
@@ -459,29 +445,9 @@ export async function saveAiVaultConfig(input: {
     });
   }
 
-  let ownerPinHash: string;
-  let sessionVersion = existingVault?.session_version ?? 1;
-
-  if (input.ownerPin && input.ownerPin.trim()) {
-    if (input.ownerPin.trim().length < 4) {
-      throw new Error("Owner PIN must be at least 4 characters.");
-    }
-    ownerPinHash = hashPin(input.ownerPin.trim());
-    if (existingVault) {
-      sessionVersion = existingVault.session_version + 1;
-    }
-  } else if (existingVault) {
-    ownerPinHash = existingVault.owner_pin_hash;
-  } else {
-    throw new Error(
-      "Please set an Owner PIN (at least 4 characters) to protect your API keys."
-    );
-  }
-
-  const requirePinForAi =
-    typeof input.requirePinForAi === "boolean"
-      ? input.requirePinForAi
-      : (existingVault?.require_pin_for_ai ?? true);
+  const ownerPinHash = existingVault?.owner_pin_hash ?? "disabled";
+  const sessionVersion = existingVault?.session_version ?? 1;
+  const requirePinForAi = false;
 
   const cleanLabel =
     input.label?.trim() || targetExisting?.label || presetMeta.label;
@@ -567,17 +533,13 @@ export async function saveAiVaultConfig(input: {
   const updatedConnections = await getRawAiConnections();
 
   return {
-    sessionVersion,
     status: buildPublicStatus(updatedVault, updatedConnections, true),
   };
 }
 
 export async function activateAiConnection(input: {
   connectionId?: string;
-  requirePinForAi?: boolean;
-  ownerPin?: string;
-  currentPin?: string;
-}): Promise<{ status: AiVaultPublicStatus; sessionVersion: number }> {
+}): Promise<{ status: AiVaultPublicStatus }> {
   const sb = getSupabaseServerClient();
   const [vaultRow, connections] = await Promise.all([
     getRawAiVaultRow(),
@@ -586,14 +548,6 @@ export async function activateAiConnection(input: {
 
   if (!vaultRow || connections.length === 0) {
     throw new Error("No AI connections saved yet.");
-  }
-
-  const unlocked = await isOwnerUnlockedForRow(vaultRow);
-  const pinOk =
-    Boolean(input.currentPin) &&
-    verifyPin(input.currentPin!, vaultRow.owner_pin_hash);
-  if (!unlocked && !pinOk) {
-    throw new Error("OWNER_AUTH_REQUIRED");
   }
 
   const nowIso = new Date().toISOString();
@@ -620,21 +574,6 @@ export async function activateAiConnection(input: {
     active = data as RawAiConnectionRow;
   }
 
-  let sessionVersion = vaultRow.session_version;
-  let ownerPinHash = vaultRow.owner_pin_hash;
-  if (input.ownerPin && input.ownerPin.trim()) {
-    if (input.ownerPin.trim().length < 4) {
-      throw new Error("Owner PIN must be at least 4 characters.");
-    }
-    ownerPinHash = hashPin(input.ownerPin.trim());
-    sessionVersion = vaultRow.session_version + 1;
-  }
-
-  const requirePinForAi =
-    typeof input.requirePinForAi === "boolean"
-      ? input.requirePinForAi
-      : vaultRow.require_pin_for_ai;
-
   await sb
     .from("ai_vault")
     .update({
@@ -643,9 +582,7 @@ export async function activateAiConnection(input: {
       base_url: active.base_url,
       encrypted_key: active.encrypted_key,
       key_hint: active.key_hint,
-      owner_pin_hash: ownerPinHash,
-      require_pin_for_ai: requirePinForAi,
-      session_version: sessionVersion,
+      require_pin_for_ai: false,
       updated_at: nowIso,
     })
     .eq("id", 1);
@@ -656,7 +593,6 @@ export async function activateAiConnection(input: {
   ]);
 
   return {
-    sessionVersion,
     status: buildPublicStatus(updatedVault, updatedConnections, true),
   };
 }
@@ -707,7 +643,6 @@ export async function revokeVaultSessions(): Promise<void> {
 
 export async function deleteAiVaultConfig(opts?: {
   connectionId?: string;
-  pin?: string;
 }): Promise<{ clearedAll: boolean; status: AiVaultPublicStatus }> {
   const sb = getSupabaseServerClient();
   const vaultRow = await getRawAiVaultRow();
@@ -717,13 +652,6 @@ export async function deleteAiVaultConfig(opts?: {
       clearedAll: true,
       status: buildPublicStatus(null, [], false),
     };
-  }
-
-  const unlocked = await isOwnerUnlockedForRow(vaultRow);
-  const pinOk =
-    Boolean(opts?.pin) && verifyPin(opts!.pin!.trim(), vaultRow.owner_pin_hash);
-  if (!unlocked && !pinOk) {
-    throw new Error("OWNER_AUTH_REQUIRED");
   }
 
   if (opts?.connectionId) {
@@ -812,17 +740,6 @@ export async function resolveConfiguredAiModel(): Promise<ResolvedAiHandle> {
   }
 
   const active = connections.find((c) => c.is_active) ?? connections[0];
-  const unlocked = await isOwnerUnlockedForRow(vaultRow);
-
-  if (vaultRow.require_pin_for_ai && !unlocked) {
-    return {
-      state: "locked",
-      provider: active.provider,
-      presetId: active.preset_id,
-      label: active.label,
-      modelId: active.model,
-    };
-  }
 
   const plaintextKey = decryptApiKey(active.encrypted_key);
   const model = buildLanguageModel(

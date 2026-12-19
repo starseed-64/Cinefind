@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { isCurrentSessionAuthenticated } from "@/lib/app-auth";
 import {
   activateAiConnection,
-  attachOwnerCookie,
-  clearOwnerCookie,
   deleteAiVaultConfig,
   getPublicAiStatus,
   sanitizeAiError,
@@ -18,25 +17,21 @@ const SaveConfigSchema = z.object({
   model: z.string().min(1).max(160),
   baseUrl: z.string().max(300).nullable().optional(),
   apiKey: z.string().max(500).optional(),
-  ownerPin: z.string().max(100).optional(),
-  currentPin: z.string().max(100).optional(),
-  requirePinForAi: z.boolean().optional(),
   verifyConnection: z.boolean().optional(),
 });
 
 const ActivateConfigSchema = z.object({
   connectionId: z.string().uuid().optional(),
-  requirePinForAi: z.boolean().optional(),
-  ownerPin: z.string().max(100).optional(),
-  currentPin: z.string().max(100).optional(),
 });
 
 const DeleteConfigSchema = z.object({
   connectionId: z.string().uuid().optional(),
-  pin: z.string().max(100).optional(),
 });
 
 export async function GET() {
+  if (!(await isCurrentSessionAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const status = await getPublicAiStatus();
     return NextResponse.json(
@@ -53,6 +48,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (!(await isCurrentSessionAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   let rawKey: string | undefined;
   try {
     const body = await req.json();
@@ -65,26 +63,21 @@ export async function POST(req: NextRequest) {
     }
 
     rawKey = parsed.data.apiKey;
-    const { status, sessionVersion } = await saveAiVaultConfig(parsed.data);
-    const res = NextResponse.json({ status });
-    attachOwnerCookie(res, sessionVersion);
-    return res;
+    const { status } = await saveAiVaultConfig(parsed.data);
+    return NextResponse.json({ status });
   } catch (err) {
     const msg = sanitizeAiError(
       err instanceof Error ? err.message : "Failed to save AI configuration",
       rawKey
     );
-    if (msg === "OWNER_AUTH_REQUIRED") {
-      return NextResponse.json(
-        { error: "Owner PIN unlock is required before modifying stored AI keys." },
-        { status: 401 }
-      );
-    }
     return NextResponse.json({ error: msg }, { status: 400 });
   }
 }
 
 export async function PATCH(req: NextRequest) {
+  if (!(await isCurrentSessionAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const parsed = ActivateConfigSchema.safeParse(body);
@@ -95,49 +88,34 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    const { status, sessionVersion } = await activateAiConnection(parsed.data);
-    const res = NextResponse.json({ status });
-    attachOwnerCookie(res, sessionVersion);
-    return res;
+    const { status } = await activateAiConnection(parsed.data);
+    return NextResponse.json({ status });
   } catch (err) {
     const msg = sanitizeAiError(
       err instanceof Error ? err.message : "Failed to switch AI connection"
     );
-    if (msg === "OWNER_AUTH_REQUIRED") {
-      return NextResponse.json(
-        { error: "Owner PIN unlock is required before switching AI providers." },
-        { status: 401 }
-      );
-    }
     return NextResponse.json({ error: msg }, { status: 400 });
   }
 }
 
 export async function DELETE(req: NextRequest) {
+  if (!(await isCurrentSessionAuthenticated())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
-    let opts: { connectionId?: string; pin?: string } = {};
+    let opts: { connectionId?: string } = {};
     try {
       const body = await req.json();
       const parsed = DeleteConfigSchema.safeParse(body);
       if (parsed.success) opts = parsed.data;
     } catch {
-      // empty body is allowed if owner cookie is valid
+      // empty body removes all saved connections
     }
 
     const result = await deleteAiVaultConfig(opts);
-    const res = NextResponse.json({ status: result.status });
-    if (result.clearedAll) {
-      clearOwnerCookie(res);
-    }
-    return res;
+    return NextResponse.json({ status: result.status });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to remove AI key";
-    if (msg === "OWNER_AUTH_REQUIRED") {
-      return NextResponse.json(
-        { error: "Owner PIN is required to remove stored AI keys." },
-        { status: 401 }
-      );
-    }
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

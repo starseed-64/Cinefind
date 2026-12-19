@@ -1,5 +1,7 @@
+import { redirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { getPublicAiStatus } from "@/lib/ai-vault";
+import { isCurrentSessionAuthenticated } from "@/lib/app-auth";
 import { getAppSettings, listMovieLists } from "@/lib/supabase";
 import { getBasicMovieWithImdbId } from "@/lib/tmdb";
 import type { TmdbSearchMovie } from "@/lib/types";
@@ -15,6 +17,10 @@ const STARTER_TMDB_IDS = [
 ];
 
 export default async function HomePage() {
+  if (!(await isCurrentSessionAuthenticated())) {
+    redirect("/login");
+  }
+
   let initialSettings = null;
   let initialLists = null;
   let initialAiStatus = null;

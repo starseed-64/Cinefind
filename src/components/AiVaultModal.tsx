@@ -6,12 +6,10 @@ import {
   CheckCircle2,
   KeyRound,
   Loader2,
-  Lock,
   Pencil,
   Plus,
   ShieldCheck,
   Trash2,
-  Unlock,
   X,
 } from "lucide-react";
 import { AI_PROVIDER_PRESETS, getPresetMeta } from "@/lib/ai-providers";
@@ -34,13 +32,12 @@ export function AiVaultModal({
   onClose,
 }: AiVaultModalProps) {
   const isConfigured = Boolean(status?.configured);
-  const isUnlocked = Boolean(status?.unlocked);
   const connections = status?.connections ?? [];
 
   const initialPreset = getPresetMeta(status?.presetId, status?.provider);
 
   const [editingId, setEditingId] = useState<string | null>(
-    isUnlocked && status?.activeConnectionId ? status.activeConnectionId : null
+    status?.activeConnectionId ?? null
   );
   const [presetId, setPresetId] = useState<AiPresetId>(initialPreset.id);
   const [provider, setProvider] = useState<AiProviderId>(
@@ -64,11 +61,6 @@ export function AiVaultModal({
   );
 
   const [apiKey, setApiKey] = useState("");
-  const [ownerPin, setOwnerPin] = useState("");
-  const [unlockPin, setUnlockPin] = useState("");
-  const [requirePinForAi, setRequirePinForAi] = useState<boolean>(
-    status?.requirePinForAi ?? true
-  );
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,37 +106,6 @@ export function AiVaultModal({
     setSuccess(null);
   }
 
-  async function handleUnlock(e: React.FormEvent) {
-    e.preventDefault();
-    if (!unlockPin.trim()) return;
-    setBusy(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await fetch("/api/ai/unlock", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: unlockPin.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Invalid PIN");
-      const nextStatus = data.status as AiVaultPublicStatus;
-      onStatusChanged(nextStatus);
-      setUnlockPin("");
-      setSuccess("AI vault unlocked for this browser.");
-      const activeConn =
-        nextStatus.connections.find((c) => c.isActive) ??
-        nextStatus.connections[0];
-      if (activeConn) {
-        startEditConnection(activeConn);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not unlock");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleActivateConnection(connId: string) {
     setBusy(true);
     setError(null);
@@ -171,26 +132,6 @@ export function AiVaultModal({
     }
   }
 
-  async function handleTogglePinRequirement() {
-    const nextVal = !requirePinForAi;
-    setRequirePinForAi(nextVal);
-    if (isConfigured && isUnlocked) {
-      try {
-        const res = await fetch("/api/ai/config", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ requirePinForAi: nextVal }),
-        });
-        const data = await res.json();
-        if (res.ok && data.status) {
-          onStatusChanged(data.status as AiVaultPublicStatus);
-        }
-      } catch {
-        // silent fallback; will also persist on Save
-      }
-    }
-  }
-
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -199,10 +140,6 @@ export function AiVaultModal({
     const editingExisting = Boolean(editingId);
     if (!editingExisting && !apiKey.trim() && !activePreset.keyOptional) {
       setError(`Paste your ${activePreset.label} API key to connect.`);
-      return;
-    }
-    if (!isConfigured && ownerPin.trim().length < 4) {
-      setError("Set an Owner PIN (at least 4 characters) to protect your keys.");
       return;
     }
     if (!model.trim()) {
@@ -229,8 +166,6 @@ export function AiVaultModal({
             ? baseUrl.trim() || null
             : null,
           apiKey: apiKey.trim() || undefined,
-          ownerPin: ownerPin.trim() || undefined,
-          requirePinForAi,
           verifyConnection: true,
         }),
       });
@@ -240,7 +175,6 @@ export function AiVaultModal({
       const nextStatus = data.status as AiVaultPublicStatus;
       onStatusChanged(nextStatus);
       setApiKey("");
-      setOwnerPin("");
       if (nextStatus.activeConnectionId) {
         setEditingId(nextStatus.activeConnectionId);
       }
@@ -249,31 +183,6 @@ export function AiVaultModal({
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to verify key");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleLock(revokeAll = false) {
-    setBusy(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await fetch("/api/ai/lock", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revokeAll }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not lock vault");
-      onStatusChanged(data.status as AiVaultPublicStatus);
-      setSuccess(
-        revokeAll
-          ? "Locked on all browsers and devices."
-          : "Locked for this browser session."
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to lock vault");
     } finally {
       setBusy(false);
     }
@@ -301,7 +210,6 @@ export function AiVaultModal({
       if (!nextStatus.configured) {
         setEditingId(null);
         setApiKey("");
-        setOwnerPin("");
         setSuccess("All stored AI connections deleted.");
       } else {
         const activeConn =
@@ -367,79 +275,31 @@ export function AiVaultModal({
             </div>
           ) : null}
 
-          {isConfigured && !isUnlocked ? (
-            <form
-              id="vault-unlock-form"
-              onSubmit={handleUnlock}
-              style={{ display: "flex", flexDirection: "column", gap: 14 }}
-            >
-              <div className="notice-banner notice-info" style={{ marginBottom: 0 }}>
-                <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                  <Lock
-                    size={17}
-                    color="#e5a93b"
-                    style={{ flexShrink: 0, marginTop: 2 }}
-                  />
-                  <div style={{ fontSize: 13, lineHeight: 1.5 }}>
-                    <strong>{status?.activeLabel ?? activePreset.label}</strong>{" "}
-                    (<code style={{ fontFamily: "var(--font-mono)" }}>{status?.model}</code>)
-                    is saved and protected. Enter your Owner PIN to manage your AI
-                    connections
-                    {status?.requirePinForAi ? " or run AI curation." : "."}
+          <form
+            id="vault-save-form"
+            onSubmit={handleSave}
+            style={{ display: "flex", flexDirection: "column", gap: 14 }}
+          >
+            {isConfigured && connections.length > 0 ? (
+              <div className="saved-connections-box">
+                <div className="saved-connections-head">
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    <ShieldCheck size={15} color="#53b876" />
+                    <span className="control-label" style={{ margin: 0 }}>
+                      Connected AI APIs ({connections.length})
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={startNewConnection}
+                      disabled={busy}
+                    >
+                      <Plus size={12} /> Add AI API
+                    </button>
                   </div>
                 </div>
-              </div>
-
-              <div className="control-group">
-                <label htmlFor="vault-unlock-pin" className="control-label">
-                  Owner PIN
-                </label>
-                <input
-                  id="vault-unlock-pin"
-                  type="password"
-                  className="text-input"
-                  value={unlockPin}
-                  onChange={(e) => setUnlockPin(e.target.value)}
-                  placeholder="Enter your Owner PIN…"
-                  autoFocus
-                />
-              </div>
-            </form>
-          ) : (
-            <form
-              id="vault-save-form"
-              onSubmit={handleSave}
-              style={{ display: "flex", flexDirection: "column", gap: 14 }}
-            >
-              {isConfigured && isUnlocked && connections.length > 0 ? (
-                <div className="saved-connections-box">
-                  <div className="saved-connections-head">
-                    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                      <ShieldCheck size={15} color="#53b876" />
-                      <span className="control-label" style={{ margin: 0 }}>
-                        Connected AI APIs ({connections.length})
-                      </span>
-                    </div>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={startNewConnection}
-                        disabled={busy}
-                      >
-                        <Plus size={12} /> Add AI API
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => handleLock(false)}
-                        disabled={busy}
-                        title="Lock vault for this browser"
-                      >
-                        <Lock size={12} /> Lock
-                      </button>
-                    </div>
-                  </div>
 
                   <div className="saved-connections-list">
                     {connections.map((conn) => (
@@ -667,133 +527,50 @@ export function AiVaultModal({
                 </div>
               )}
 
-              <div className="review-title-grid">
-                <div className="control-group">
-                  <label htmlFor="ai-api-key" className="control-label">
-                    {editingId
-                      ? "Replace API Key (optional)"
-                      : `${activePreset.shortLabel} API Key${activePreset.keyOptional ? " (optional)" : ""}`}
-                  </label>
-                  <input
-                    id="ai-api-key"
-                    type="password"
-                    className="text-input"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder={
-                      editingId
-                        ? "Leave blank to keep saved key"
-                        : activePreset.keyPlaceholder
-                    }
-                    autoComplete="off"
-                  />
-                </div>
-
-                <div className="control-group">
-                  <label htmlFor="ai-owner-pin" className="control-label">
-                    {isConfigured ? "Change Owner PIN (optional)" : "Set Owner PIN (min 4 chars)"}
-                  </label>
-                  <input
-                    id="ai-owner-pin"
-                    type="password"
-                    className="text-input"
-                    value={ownerPin}
-                    onChange={(e) => setOwnerPin(e.target.value)}
-                    placeholder={
-                      isConfigured ? "Keep current PIN" : "Protects all saved keys"
-                    }
-                    autoComplete="new-password"
-                  />
-                </div>
-              </div>
-
-              <div className="switch-row">
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>
-                    Require Owner PIN to use AI curation
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 11.5,
-                      color: "var(--text-secondary)",
-                      marginTop: 2,
-                    }}
-                  >
-                    Visitors without your PIN cannot spend your quota or view any
-                    connected APIs.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={requirePinForAi}
-                  className={`switch-btn ${requirePinForAi ? "on" : ""}`}
-                  onClick={handleTogglePinRequirement}
-                  aria-label="Toggle Owner PIN requirement for AI usage"
+              <div className="control-group">
+                <label htmlFor="ai-api-key" className="control-label">
+                  {editingId
+                    ? "Replace API Key (optional)"
+                    : `${activePreset.shortLabel} API Key${activePreset.keyOptional ? " (optional)" : ""}`}
+                </label>
+                <input
+                  id="ai-api-key"
+                  type="password"
+                  className="text-input"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={
+                    editingId
+                      ? "Leave blank to keep saved key"
+                      : activePreset.keyPlaceholder
+                  }
+                  autoComplete="off"
                 />
               </div>
             </form>
-          )}
         </div>
 
         <div className="modal-footer">
-          {isConfigured && !isUnlocked ? (
-            <>
-              <button type="button" className="btn btn-ghost" onClick={onClose}>
-                Close
-              </button>
-              <button
-                type="submit"
-                form="vault-unlock-form"
-                className="btn btn-primary"
-                disabled={busy || !unlockPin.trim()}
-              >
-                {busy ? (
-                  <>
-                    <Loader2 size={14} className="spin" /> Unlocking…
-                  </>
-                ) : (
-                  <>
-                    <Unlock size={14} /> Unlock AI Vault
-                  </>
-                )}
-              </button>
-            </>
-          ) : (
-            <>
-              {isConfigured && isUnlocked ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{ marginRight: "auto" }}
-                  onClick={() => handleLock(true)}
-                  disabled={busy}
-                >
-                  Lock All Devices
-                </button>
-              ) : null}
-              <button type="button" className="btn btn-ghost" onClick={onClose}>
-                Close
-              </button>
-              <button
-                type="submit"
-                form="vault-save-form"
-                className="btn btn-primary"
-                disabled={busy}
-              >
-                {busy ? (
-                  <>
-                    <Loader2 size={14} className="spin" /> Testing &amp; Saving…
-                  </>
-                ) : (
-                  <>
-                    <KeyRound size={14} />{" "}
-                    {editingId ? "Verify & Update Connection" : "Verify & Connect API"}
-                  </>
-                )}
-              </button>
-            </>
-          )}
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Close
+          </button>
+          <button
+            type="submit"
+            form="vault-save-form"
+            className="btn btn-primary"
+            disabled={busy}
+          >
+            {busy ? (
+              <>
+                <Loader2 size={14} className="spin" /> Testing &amp; Saving…
+              </>
+            ) : (
+              <>
+                <KeyRound size={14} />{" "}
+                {editingId ? "Verify & Update Connection" : "Verify & Connect API"}
+              </>
+            )}
+          </button>
         </div>
       </div>
     </div>

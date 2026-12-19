@@ -199,7 +199,7 @@ export async function generateDiscoveryInterview(opts: {
     apiKeyForRedaction = aiHandle.apiKey;
   } else {
     // Allow Vercel AI Gateway fallback only if configured/credited; otherwise tell user to connect a key
-    modelId = process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash";
+    modelId = process.env.AI_GATEWAY_MODEL || "google/gemini-3.5-flash-lite";
     model = modelId;
     provider = "gateway";
   }
@@ -366,7 +366,7 @@ export async function curateSimilarMovies(
     usedModel = `${aiHandle.label} (${aiHandle.modelId})`;
     apiKeyForRedaction = aiHandle.apiKey;
   } else {
-    const gatewayModel = process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash";
+    const gatewayModel = process.env.AI_GATEWAY_MODEL || "google/gemini-3.5-flash-lite";
     model = gatewayModel;
     usedModel = gatewayModel;
   }

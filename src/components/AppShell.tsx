@@ -12,7 +12,7 @@ import {
   KeyRound,
   Library,
   Loader2,
-  Lock,
+  LogOut,
   MessageSquare,
   Plus,
   RotateCcw,
@@ -676,38 +676,41 @@ export function AppShell({
               </button>
             </nav>
 
-            <button
-              type="button"
-              className={`ai-pill ${
-                aiStatus?.canUseAi
-                  ? "ready"
-                  : aiStatus?.configured
-                    ? "locked"
-                    : ""
-              }`}
-              onClick={() => setShowAiVault(true)}
-              title="Configure or unlock your encrypted AI API key"
-            >
-              {aiStatus?.canUseAi ? (
-                <>
-                  <Sparkles size={13} />
-                  <span>
-                    {aiStatus.activeLabel ||
-                      getPresetMeta(aiStatus.presetId, aiStatus.provider).shortLabel}
-                  </span>
-                </>
-              ) : aiStatus?.configured ? (
-                <>
-                  <Lock size={13} />
-                  <span>AI Locked</span>
-                </>
-              ) : (
-                <>
-                  <KeyRound size={13} />
-                  <span>Connect AI</span>
-                </>
-              )}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                className={`ai-pill ${aiStatus?.canUseAi ? "ready" : ""}`}
+                onClick={() => setShowAiVault(true)}
+                title="Configure your encrypted AI API key"
+              >
+                {aiStatus?.canUseAi ? (
+                  <>
+                    <Sparkles size={13} />
+                    <span>
+                      {aiStatus.activeLabel ||
+                        getPresetMeta(aiStatus.presetId, aiStatus.provider).shortLabel}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <KeyRound size={13} />
+                    <span>Connect AI</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={async () => {
+                  await fetch("/api/auth/logout", { method: "POST" });
+                  window.location.assign("/login");
+                }}
+                title="Sign out of Cinephind"
+                aria-label="Sign out"
+              >
+                <LogOut size={14} />
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -1022,32 +1025,6 @@ export function AppShell({
                                 <>
                                   <Sparkles size={16} />{" "}
                                   {hasDraft ? "Re-curate Now" : "Quick Curate"}
-                                </>
-                              )}
-                            </button>
-                          </>
-                        ) : aiStatus?.configured ? (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-lg"
-                              onClick={() => setShowAiVault(true)}
-                            >
-                              <Lock size={16} /> Unlock AI to Guide Search
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-lg"
-                              onClick={() => handleCurate()}
-                              disabled={curating}
-                            >
-                              {curating ? (
-                                <>
-                                  <Loader2 size={16} className="spin" /> Curating…
-                                </>
-                              ) : (
-                                <>
-                                  <Sparkles size={16} /> Smart Engine
                                 </>
                               )}
                             </button>

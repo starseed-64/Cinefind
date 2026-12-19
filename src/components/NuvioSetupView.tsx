@@ -7,7 +7,6 @@ import {
   Copy,
   KeyRound,
   Loader2,
-  Lock,
   RefreshCw,
   Save,
   ShieldCheck,
@@ -382,19 +381,13 @@ export function NuvioSetupView({
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <div className="brand-mark" style={{ width: 42, height: 42 }}>
-              {aiStatus?.configured && !aiStatus.unlocked ? (
-                <Lock size={19} />
-              ) : (
-                <KeyRound size={19} />
-              )}
+              <KeyRound size={19} />
             </div>
             <div>
               <h2 className="panel-title">AI Engine &amp; Encrypted Key Vault</h2>
               <p className="panel-desc" style={{ marginTop: 2 }}>
                 {aiStatus?.configured
-                  ? aiStatus.unlocked
-                    ? `Active: ${aiStatus.activeLabel ?? getPresetMeta(aiStatus.presetId, aiStatus.provider).label} (${aiStatus.model}) · Key ${aiStatus.keyHint}${aiStatus.connections.length > 1 ? ` · ${aiStatus.connections.length} APIs saved` : ""} encrypted in Supabase.`
-                    : `Connected (${aiStatus.activeLabel ?? getPresetMeta(aiStatus.presetId, aiStatus.provider).label}) & locked behind your Owner PIN.`
+                  ? `Active: ${aiStatus.activeLabel ?? getPresetMeta(aiStatus.presetId, aiStatus.provider).label} (${aiStatus.model})${aiStatus.keyHint ? ` · Key ${aiStatus.keyHint}` : ""}${aiStatus.connections.length > 1 ? ` · ${aiStatus.connections.length} APIs saved` : ""} encrypted in Supabase.`
                   : "Connect Gemini, Claude, OpenAI, OpenRouter, Groq, DeepSeek, or any custom AI API."}
               </p>
             </div>
@@ -406,11 +399,7 @@ export function NuvioSetupView({
             onClick={onOpenAiVault}
           >
             <KeyRound size={15} />
-            {aiStatus?.configured
-              ? aiStatus.unlocked
-                ? "Manage AI APIs"
-                : "Unlock / Manage AI"
-              : "Connect AI API"}
+            {aiStatus?.configured ? "Manage AI APIs" : "Connect AI API"}
           </button>
         </div>
       </div>
