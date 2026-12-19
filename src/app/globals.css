@@ -2487,7 +2487,14 @@ img {
   text-align: left;
 }
 
+.mobile-only-br {
+  display: none;
+}
+
 @media (max-width: 640px) {
+  .mobile-only-br {
+    display: inline;
+  }
   .brand-logo-img {
     width: auto;
     height: 24px;

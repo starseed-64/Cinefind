@@ -1322,15 +1322,12 @@ export function AppShell({
               {!selectedSeed ? (
                 <>
                   <h1 className="hero-title">
-                    Start with one -
-                    <br />
+                    Start with one -{" "}
+                    <br className="mobile-only-br" />
                     leave with a list.
                   </h1>
                   <p className="hero-subtitle">
-                    AI-powered discovery for Movies &amp; Documentaries with
-                    IMDb, Rotten Tomatoes,
-                    <br />
-                    and Metacritic scores.
+                    AI-powered curated Lists for Movies &amp; Documentaries.
                   </p>
                 </>
               ) : null}
