@@ -25,9 +25,13 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CineCurator — AI Movie Lists for Nuvio Player",
+  title: "Cinephind — AI Movie Discovery for Nuvio Player",
   description:
-    "Pick a movie, let AI curate similar films with IMDb & Rotten Tomatoes ratings, review your picks, and sync them straight to Nuvio Player on your Nvidia Shield.",
+    "Pick a movie you love, let Cinephind curate similar films with IMDb & Rotten Tomatoes ratings, refine your lineup, and sync lists straight to Nuvio Player on your Nvidia Shield.",
+  icons: {
+    icon: "/icon.svg",
+    apple: "/cinephind-logo.png",
+  },
 };
 
 export default function RootLayout({

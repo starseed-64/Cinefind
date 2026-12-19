@@ -7,7 +7,6 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  Clapperboard,
   Film,
   GripVertical,
   Library,
@@ -17,6 +16,7 @@ import {
   Send,
   Settings2,
   Sparkles,
+  Star,
   X,
 } from "lucide-react";
 import type {
@@ -35,19 +35,25 @@ import { NuvioSetupView } from "./NuvioSetupView";
 
 type Tab = "curate" | "lists" | "setup";
 
-const STARTER_MOVIES: Array<{ tmdbId: number; title: string; year: string }> = [
+const FALLBACK_STARTER_MOVIES: Array<{ tmdbId: number; title: string; year: string }> = [
   { tmdbId: 27205, title: "Inception", year: "2010" },
   { tmdbId: 146233, title: "Prisoners", year: "2013" },
   { tmdbId: 335984, title: "Blade Runner 2049", year: "2017" },
   { tmdbId: 496243, title: "Parasite", year: "2019" },
+  { tmdbId: 329865, title: "Arrival", year: "2016" },
 ];
 
 interface AppShellProps {
   initialSettings: AppSettings | null;
   initialLists: MovieListSummary[];
+  starterMovies?: TmdbSearchMovie[];
 }
 
-export function AppShell({ initialSettings, initialLists }: AppShellProps) {
+export function AppShell({
+  initialSettings,
+  initialLists,
+  starterMovies = [],
+}: AppShellProps) {
   const [activeTab, setActiveTab] = useState<Tab>("curate");
   const [settings, setSettings] = useState<AppSettings | null>(initialSettings);
   const [savedLists, setSavedLists] = useState<MovieListSummary[]>(initialLists);
@@ -437,12 +443,14 @@ export function AppShell({ initialSettings, initialLists }: AppShellProps) {
             className="brand"
             onClick={() => setActiveTab("curate")}
           >
-            <div className="brand-mark">
-              <Clapperboard size={18} strokeWidth={2.2} />
-            </div>
+            <img
+              src="/cinephind-logo.png"
+              alt="Cinephind logo"
+              className="brand-logo-img"
+            />
             <div className="brand-text">
-              <span className="brand-name">CineCurator</span>
-              <span className="brand-sub">For Nuvio Player</span>
+              <span className="brand-name">Cinephind</span>
+              <span className="brand-sub">Nuvio Cinema Curator</span>
             </div>
           </button>
 
@@ -550,13 +558,18 @@ export function AppShell({ initialSettings, initialLists }: AppShellProps) {
             <div className={`curate-hero ${selectedSeed ? "compact" : ""}`}>
               {!selectedSeed ? (
                 <>
+                  <img
+                    src="/cinephind-logo.png"
+                    alt="Cinephind"
+                    className="hero-emblem"
+                  />
                   <h1 className="hero-title">
-                    One film in. Your next movie night, curated.
+                    One film in. Your next obsession, found.
                   </h1>
                   <p className="hero-subtitle">
-                    Enter a movie you loved. Our AI curator finds deeply similar
-                    films with IMDb &amp; Rotten Tomatoes scores so you can approve,
-                    reorder, and send the list straight to your Nvidia Shield.
+                    Drop in a movie you loved. Cinephind curates deeply similar
+                    films with IMDb &amp; Rotten Tomatoes scores so you can refine
+                    the lineup and send it straight to Nuvio on your Nvidia Shield.
                   </p>
                 </>
               ) : null}
@@ -571,23 +584,70 @@ export function AppShell({ initialSettings, initialLists }: AppShellProps) {
                 compact={Boolean(selectedSeed)}
                 onSelect={selectSeedMovie}
               />
-
-              {!selectedSeed ? (
-                <div className="starter-row">
-                  <span className="starter-label">Try starting with:</span>
-                  {STARTER_MOVIES.map((s) => (
-                    <button
-                      key={s.tmdbId}
-                      type="button"
-                      className="starter-chip"
-                      onClick={() => selectStarter(s)}
-                    >
-                      {s.title}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
             </div>
+
+            {!selectedSeed ? (
+              <section className="starter-showcase" aria-label="Start with a classic">
+                <div className="starter-showcase-header">
+                  <span className="section-label" style={{ margin: 0 }}>
+                    Or start with a modern classic
+                  </span>
+                </div>
+                {starterMovies.length > 0 ? (
+                  <div className="starter-posters-grid">
+                    {starterMovies.map((movie) => (
+                      <button
+                        key={movie.tmdbId}
+                        type="button"
+                        className="starter-poster-card"
+                        onClick={() => selectSeedMovie(movie)}
+                      >
+                        <div className="starter-poster-frame">
+                          {movie.posterUrl ? (
+                            <img
+                              src={movie.posterUrl}
+                              alt={movie.title}
+                              className="starter-poster-img"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div className="card-poster-placeholder">
+                              <Film size={24} />
+                            </div>
+                          )}
+                          {movie.tmdbRating ? (
+                            <span className="starter-rating-pill">
+                              <Star size={10} fill="#e5a93b" color="#e5a93b" />
+                              {movie.tmdbRating.toFixed(1)}
+                            </span>
+                          ) : null}
+                          <div className="starter-poster-sheen" />
+                        </div>
+                        <div className="starter-poster-meta">
+                          <span className="starter-poster-title">{movie.title}</span>
+                          <span className="starter-poster-year">
+                            {movie.releaseYear || "TBA"}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="starter-row">
+                    {FALLBACK_STARTER_MOVIES.map((s) => (
+                      <button
+                        key={s.tmdbId}
+                        type="button"
+                        className="starter-chip"
+                        onClick={() => selectStarter(s)}
+                      >
+                        {s.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : null}
 
             {selectedSeed ? (
               <div className="seed-banner">
@@ -1166,7 +1226,7 @@ export function AppShell({ initialSettings, initialLists }: AppShellProps) {
       </main>
 
       <footer className="app-footer">
-        CineCurator · Powered by TMDB, OMDb, MDBList &amp; Vercel AI Gateway ·
+        Cinephind · Powered by TMDB, OMDb, MDBList &amp; Vercel AI Gateway ·
         Synced live to Nuvio Player
       </footer>
 

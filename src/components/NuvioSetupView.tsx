@@ -42,7 +42,7 @@ export function NuvioSetupView({
     {}
   );
 
-  const addonName = addonNameDraft ?? settings?.addonName ?? "CineCurator Lists";
+  const addonName = addonNameDraft ?? settings?.addonName ?? "Cinephind Lists";
   const useRpdb = useRpdbDraft ?? settings?.useRpdbPosters ?? false;
 
   const manifestUrl =
@@ -72,7 +72,7 @@ export function NuvioSetupView({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          addonName: addonName.trim() || "CineCurator Lists",
+          addonName: addonName.trim() || "Cinephind Lists",
           useRpdbPosters: useRpdb,
         }),
       });
@@ -134,7 +134,7 @@ export function NuvioSetupView({
         <div>
           <h1 className="page-title">Nuvio Setup</h1>
           <p className="page-desc">
-            Install your private CineCurator addon once on your Nvidia Shield.
+            Install your private Cinephind addon once on your Nvidia Shield.
             Every movie list you approve becomes a playable catalog row inside
             Nuvio Player.
           </p>
@@ -148,12 +148,19 @@ export function NuvioSetupView({
 
       <div className="setup-grid">
         <div className="panel">
-          <div>
-            <h2 className="panel-title">Your Nuvio Addon URL</h2>
-            <p className="panel-desc" style={{ marginTop: 4 }}>
-              Paste this HTTPS link into Nuvio on your Nvidia Shield under{" "}
-              <strong>Settings → Addons → Add Addon</strong>. Keep it private.
-            </p>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <img
+              src="/cinephind-logo.png"
+              alt="Cinephind logo"
+              className="setup-logo-badge"
+            />
+            <div>
+              <h2 className="panel-title">Your Nuvio Addon URL</h2>
+              <p className="panel-desc" style={{ marginTop: 3 }}>
+                Paste this HTTPS link into Nuvio on your Nvidia Shield under{" "}
+                <strong>Settings → Addons → Add Addon</strong>. Keep it private.
+              </p>
+            </div>
           </div>
 
           <div className="url-copy-box">
@@ -193,7 +200,7 @@ export function NuvioSetupView({
               className="text-input"
               value={addonName}
               onChange={(e) => setAddonNameDraft(e.target.value)}
-              placeholder="CineCurator Lists"
+              placeholder="Cinephind Lists"
             />
           </div>
 
@@ -311,7 +318,7 @@ export function NuvioSetupView({
               <span className="step-num">2</span>
               <span>
                 Navigate to <strong>Settings → Addons → Add Addon</strong>, paste
-                your CineCurator manifest URL, and confirm installation.
+                your Cinephind manifest URL, and confirm installation.
               </span>
             </li>
             <li className="step-item">
@@ -342,7 +349,7 @@ export function NuvioSetupView({
 
           <div className="notice-banner notice-info" style={{ marginBottom: 0 }}>
             <span style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-              Every movie served by CineCurator is verified with a real IMDb ID
+              Every movie served by Cinephind is verified with a real IMDb ID
               (<code style={{ fontFamily: "var(--font-mono)" }}>tt…</code>), so
               your existing Nuvio scrapers and metadata addons play every title
               seamlessly.

@@ -14,7 +14,7 @@ export async function OPTIONS() {
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
@@ -49,12 +49,17 @@ export async function GET(
       });
     }
 
+    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    const proto = req.headers.get("x-forwarded-proto") || "https";
+    const origin = host ? `${proto}://${host}` : req.nextUrl.origin;
+
     const manifest: StremioManifest = {
-      id: `com.cinecurator.${settings.addonToken.slice(0, 10)}`,
+      id: `com.cinephind.${settings.addonToken.slice(0, 10)}`,
       version: `1.0.${settings.manifestVersion}`,
-      name: settings.addonName || "CineCurator Lists",
+      name: settings.addonName || "Cinephind Lists",
       description:
-        "AI-curated movie recommendation lists synced directly to Nuvio Player.",
+        "AI-curated movie lists from Cinephind, synced live to Nuvio Player.",
+      logo: `${origin}/cinephind-logo.png`,
       resources: ["catalog"],
       types: ["movie"],
       idPrefixes: ["tt"],

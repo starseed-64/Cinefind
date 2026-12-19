@@ -115,6 +115,7 @@ export interface StremioManifest {
   version: string;
   name: string;
   description: string;
+  logo?: string;
   resources: string[];
   types: string[];
   idPrefixes: string[];
