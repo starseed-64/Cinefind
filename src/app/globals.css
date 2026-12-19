@@ -549,13 +549,17 @@ img {
 }
 
 .search-input-box:focus-within {
-  border-color: var(--accent-amber);
-  box-shadow: 0 0 0 3px var(--accent-amber-dim), var(--shadow-soft);
+  border-color: rgba(229, 169, 59, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(229, 169, 59, 0.22), var(--shadow-soft);
 }
 
 .search-input-box.compact {
   border-radius: var(--radius-sm);
   box-shadow: none;
+}
+
+.search-input-box.compact:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(229, 169, 59, 0.22);
 }
 
 .search-icon {
