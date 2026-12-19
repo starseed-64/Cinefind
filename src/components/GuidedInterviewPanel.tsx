@@ -280,7 +280,7 @@ export function GuidedInterviewPanel({
           </div>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+        <div className="interview-footer-actions">
           {interview.round < 3 ? (
             <button
               type="button"

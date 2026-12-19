@@ -1180,7 +1180,7 @@ export function AppShell({
               </button>
             </nav>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div className="topbar-actions">
               {currentUser ? (
                 <>
                   <button
