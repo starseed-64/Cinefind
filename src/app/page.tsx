@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/AppShell";
+import { getPublicAiStatus } from "@/lib/ai-vault";
 import { getAppSettings, listMovieLists } from "@/lib/supabase";
 import { getBasicMovieWithImdbId } from "@/lib/tmdb";
 import type { TmdbSearchMovie } from "@/lib/types";
@@ -16,18 +17,21 @@ const STARTER_TMDB_IDS = [
 export default async function HomePage() {
   let initialSettings = null;
   let initialLists = null;
+  let initialAiStatus = null;
   let starterMovies: TmdbSearchMovie[] = [];
 
   try {
-    const [settings, lists, starters] = await Promise.all([
+    const [settings, lists, aiStatus, starters] = await Promise.all([
       getAppSettings(),
       listMovieLists(),
+      getPublicAiStatus(),
       Promise.allSettled(
         STARTER_TMDB_IDS.map((id) => getBasicMovieWithImdbId(id))
       ),
     ]);
     initialSettings = settings;
     initialLists = lists;
+    initialAiStatus = aiStatus;
     starterMovies = starters
       .filter(
         (
@@ -55,6 +59,7 @@ export default async function HomePage() {
     <AppShell
       initialSettings={initialSettings}
       initialLists={initialLists ?? []}
+      initialAiStatus={initialAiStatus}
       starterMovies={starterMovies}
     />
   );

@@ -11,6 +11,7 @@ import {
   Plus,
   Save,
   Send,
+  Sparkles,
   Trash2,
   Tv,
   X,
@@ -32,6 +33,7 @@ interface MyListsViewProps {
     listTitle: string;
     movies: Array<{ imdbId: string; tmdbId: number }>;
   }) => void;
+  onLoadIntoStudio: (detail: MovieListDetail) => void;
   onStartCurating: () => void;
 }
 
@@ -39,6 +41,7 @@ export function MyListsView({
   lists,
   onRefreshLists,
   onOpenPushModal,
+  onLoadIntoStudio,
   onStartCurating,
 }: MyListsViewProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -179,6 +182,21 @@ export function MyListsView({
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not prepare push");
+    }
+  }
+
+  async function handleOpenInStudio(list: MovieListSummary) {
+    setError(null);
+    setLoadingDetailId(list.id);
+    try {
+      const res = await fetch(`/api/lists/${list.id}`, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to load list");
+      onLoadIntoStudio(data.list as MovieListDetail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open in studio");
+    } finally {
+      setLoadingDetailId(null);
     }
   }
 
@@ -325,6 +343,14 @@ export function MyListsView({
                   </div>
 
                   <div className="saved-list-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleOpenInStudio(list)}
+                      title="Open in full visual editor to refine with AI, reorder, or add movies"
+                    >
+                      <Sparkles size={13} /> Open Editor
+                    </button>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"

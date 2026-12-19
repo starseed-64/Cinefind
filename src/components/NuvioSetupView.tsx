@@ -5,23 +5,34 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  KeyRound,
   Loader2,
+  Lock,
   RefreshCw,
   Save,
   ShieldCheck,
 } from "lucide-react";
-import type { AppSettings, StremioManifest } from "@/lib/types";
+import type {
+  AiVaultPublicStatus,
+  AppSettings,
+  StremioManifest,
+} from "@/lib/types";
+import { PROVIDER_CATALOG } from "./AiVaultModal";
 
 interface NuvioSetupViewProps {
   settings: AppSettings | null;
+  aiStatus: AiVaultPublicStatus | null;
   onSettingsUpdated: (settings: AppSettings) => void;
+  onOpenAiVault: () => void;
 }
 
 const emptySubscribe = () => () => {};
 
 export function NuvioSetupView({
   settings,
+  aiStatus,
   onSettingsUpdated,
+  onOpenAiVault,
 }: NuvioSetupViewProps) {
   const origin = useSyncExternalStore(
     emptySubscribe,
@@ -355,6 +366,51 @@ export function NuvioSetupView({
               seamlessly.
             </span>
           </div>
+        </div>
+      </div>
+
+      <div className="panel" style={{ marginTop: 20 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 16,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div className="brand-mark" style={{ width: 42, height: 42 }}>
+              {aiStatus?.configured && !aiStatus.unlocked ? (
+                <Lock size={19} />
+              ) : (
+                <KeyRound size={19} />
+              )}
+            </div>
+            <div>
+              <h2 className="panel-title">AI Engine &amp; Encrypted Key Vault</h2>
+              <p className="panel-desc" style={{ marginTop: 2 }}>
+                {aiStatus?.configured
+                  ? aiStatus.unlocked
+                    ? `Connected: ${PROVIDER_CATALOG[aiStatus.provider ?? "google"].label} (${aiStatus.model}) · Key ${aiStatus.keyHint} encrypted in Supabase.`
+                    : `Connected (${PROVIDER_CATALOG[aiStatus.provider ?? "google"].label}) & locked behind your Owner PIN.`
+                  : "Connect your own Gemini, OpenAI, or Claude API key to enable Guided AI Discovery questions."}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={onOpenAiVault}
+          >
+            <KeyRound size={15} />
+            {aiStatus?.configured
+              ? aiStatus.unlocked
+                ? "Manage AI Key"
+                : "Unlock / Manage AI"
+              : "Connect AI API Key"}
+          </button>
         </div>
       </div>
     </section>

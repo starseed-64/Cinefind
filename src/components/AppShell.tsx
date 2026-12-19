@@ -9,19 +9,26 @@ import {
   CheckCircle2,
   Film,
   GripVertical,
+  KeyRound,
   Library,
   Loader2,
+  Lock,
+  MessageSquare,
   Plus,
   RotateCcw,
   Send,
   Settings2,
   Sparkles,
   Star,
+  Wand2,
   X,
 } from "lucide-react";
 import type {
+  AiVaultPublicStatus,
   AppSettings,
   CuratedMovie,
+  InterviewQAEntry,
+  InterviewResponse,
   MovieListDetail,
   MovieListSummary,
   RecommendResponse,
@@ -32,6 +39,8 @@ import { RatingBadges } from "./RatingBadges";
 import { MdblistPushModal } from "./MdblistPushModal";
 import { MyListsView } from "./MyListsView";
 import { NuvioSetupView } from "./NuvioSetupView";
+import { AiVaultModal, PROVIDER_CATALOG } from "./AiVaultModal";
+import { GuidedInterviewPanel } from "./GuidedInterviewPanel";
 
 type Tab = "curate" | "lists" | "setup";
 
@@ -46,17 +55,23 @@ const FALLBACK_STARTER_MOVIES: Array<{ tmdbId: number; title: string; year: stri
 interface AppShellProps {
   initialSettings: AppSettings | null;
   initialLists: MovieListSummary[];
+  initialAiStatus?: AiVaultPublicStatus | null;
   starterMovies?: TmdbSearchMovie[];
 }
 
 export function AppShell({
   initialSettings,
   initialLists,
+  initialAiStatus = null,
   starterMovies = [],
 }: AppShellProps) {
   const [activeTab, setActiveTab] = useState<Tab>("curate");
   const [settings, setSettings] = useState<AppSettings | null>(initialSettings);
   const [savedLists, setSavedLists] = useState<MovieListSummary[]>(initialLists);
+  const [aiStatus, setAiStatus] = useState<AiVaultPublicStatus | null>(
+    initialAiStatus
+  );
+  const [showAiVault, setShowAiVault] = useState(false);
 
   // Seed & curation parameters
   const [selectedSeed, setSelectedSeed] = useState<TmdbSearchMovie | null>(null);
@@ -66,7 +81,16 @@ export function AppShell({
   const [curating, setCurating] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  // Draft review state
+  // Guided AI Interview state
+  const [interview, setInterview] = useState<InterviewResponse | null>(null);
+  const [qaHistory, setQaHistory] = useState<InterviewQAEntry[]>([]);
+  const [loadingInterview, setLoadingInterview] = useState(false);
+  const [loadingFollowUp, setLoadingFollowUp] = useState(false);
+
+  // Draft review & refinement state
+  const [editingListId, setEditingListId] = useState<string | null>(null);
+  const [refinePrompt, setRefinePrompt] = useState("");
+  const [refining, setRefining] = useState(false);
   const [recommendations, setRecommendations] = useState<CuratedMovie[]>([]);
   const [removedIds, setRemovedIds] = useState<Set<number>>(new Set());
   const [includeSeed, setIncludeSeed] = useState(false);
@@ -161,6 +185,10 @@ export function AppShell({
     setPublishedList(null);
     setSourceInfo(null);
     setError(null);
+    setInterview(null);
+    setQaHistory([]);
+    setEditingListId(null);
+    setRefinePrompt("");
     setListTitle(`If You Loved ${movie.title}`);
     setListDescription("");
     setIncludeSeed(false);
@@ -202,7 +230,49 @@ export function AppShell({
     });
   }
 
-  async function handleCurate() {
+  async function handleStartInterview(
+    round = 1,
+    accumulatedAnswers: InterviewQAEntry[] = []
+  ) {
+    if (!selectedSeed) return;
+    if (round === 1) {
+      setLoadingInterview(true);
+      setQaHistory([]);
+    } else {
+      setLoadingFollowUp(true);
+      setQaHistory(accumulatedAnswers);
+    }
+    setError(null);
+
+    try {
+      const res = await fetch("/api/ai/interview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          seedTmdbId: selectedSeed.tmdbId,
+          round,
+          priorQA: accumulatedAnswers.length > 0 ? accumulatedAnswers : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.code === "AI_LOCKED" || data.code === "AI_UNCONFIGURED") {
+          setShowAiVault(true);
+        }
+        throw new Error(data.error || "Failed to start AI interview");
+      }
+      setInterview(data as InterviewResponse);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not generate AI questions"
+      );
+    } finally {
+      setLoadingInterview(false);
+      setLoadingFollowUp(false);
+    }
+  }
+
+  async function handleCurate(finalAnswers?: InterviewQAEntry[]) {
     if (!selectedSeed) return;
     setCurating(true);
     setError(null);
@@ -210,6 +280,10 @@ export function AppShell({
     setSourceInfo(null);
     setRecommendations([]);
     setRemovedIds(new Set());
+    if (finalAnswers) {
+      setQaHistory(finalAnswers);
+    }
+    setInterview(null);
 
     try {
       const res = await fetch("/api/recommend", {
@@ -218,11 +292,15 @@ export function AppShell({
         body: JSON.stringify({
           seedTmdbId: selectedSeed.tmdbId,
           vibePrompt: vibePrompt.trim() || undefined,
+          qaHistory: finalAnswers ?? (qaHistory.length > 0 ? qaHistory : undefined),
           count: requestedCount,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.code === "AI_LOCKED") {
+          setShowAiVault(true);
+        }
         throw new Error(data.error || "Failed to generate recommendations");
       }
 
@@ -249,6 +327,57 @@ export function AppShell({
     }
   }
 
+  async function handleRefineWithAi() {
+    if (!selectedSeed || !refinePrompt.trim()) return;
+    setRefining(true);
+    setError(null);
+    setPublishedList(null);
+
+    try {
+      const activeKept = recommendations.filter((m) => !removedIds.has(m.tmdbId));
+      const res = await fetch("/api/recommend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          seedTmdbId: selectedSeed.tmdbId,
+          vibePrompt: vibePrompt.trim() || undefined,
+          qaHistory: qaHistory.length > 0 ? qaHistory : undefined,
+          refineInstruction: refinePrompt.trim(),
+          currentKeptMovies: activeKept.map((m) => ({
+            title: m.title,
+            year: m.releaseYear,
+          })),
+          count: requestedCount,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.code === "AI_LOCKED") setShowAiVault(true);
+        throw new Error(data.error || "Failed to refine recommendations");
+      }
+
+      const payload = data as RecommendResponse;
+      setSeedDetails(payload.seedMovie);
+      setRecommendations(payload.recommendations);
+      setRemovedIds(new Set());
+      if (payload.suggestedListTitle) {
+        setListTitle(payload.suggestedListTitle);
+      }
+      setSourceInfo({
+        source: payload.source,
+        model: payload.model,
+        warning: payload.warning,
+      });
+      setRefinePrompt("");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not refine list"
+      );
+    } finally {
+      setRefining(false);
+    }
+  }
+
   async function handleGenerateMore() {
     if (!selectedSeed) return;
     setLoadingMore(true);
@@ -266,13 +395,17 @@ export function AppShell({
         body: JSON.stringify({
           seedTmdbId: selectedSeed.tmdbId,
           vibePrompt: vibePrompt.trim() || undefined,
+          qaHistory: qaHistory.length > 0 ? qaHistory : undefined,
           count: 8,
           excludeTmdbIds,
           excludeTitles,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to fetch more picks");
+      if (!res.ok) {
+        if (data.code === "AI_LOCKED") setShowAiVault(true);
+        throw new Error(data.error || "Failed to fetch more picks");
+      }
 
       const payload = data as RecommendResponse;
       const existingIds = new Set(recommendations.map((m) => m.tmdbId));
@@ -373,35 +506,91 @@ export function AppShell({
     setDragOverIndex(null);
   }
 
-  async function handlePublishList() {
+  function handleLoadIntoStudio(detail: MovieListDetail) {
+    const seedItem = detail.items.find((i) => i.isSeed) ?? null;
+    const recItems = detail.items.filter((i) => !i.isSeed);
+    const fallbackTmdbId =
+      detail.seedTmdbId ?? seedItem?.tmdbId ?? detail.items[0]?.tmdbId ?? 27205;
+    const fallbackTitle =
+      detail.seedTitle ?? seedItem?.title ?? detail.title;
+    const fallbackYear =
+      detail.seedYear ?? seedItem?.releaseYear ?? "";
+    const fallbackPoster =
+      detail.seedPosterUrl ?? seedItem?.posterUrl ?? null;
+
+    setSelectedSeed({
+      tmdbId: fallbackTmdbId,
+      title: fallbackTitle,
+      originalTitle: fallbackTitle,
+      releaseYear: fallbackYear,
+      posterUrl: fallbackPoster,
+      backdropUrl: seedItem?.backdropUrl ?? null,
+      overview: seedItem?.overview ?? "",
+      tmdbRating: seedItem?.tmdbRating ?? null,
+      voteCount: 0,
+    });
+    setSeedDetails(seedItem);
+    setIncludeSeed(Boolean(seedItem));
+    setRecommendations(recItems);
+    setRemovedIds(new Set());
+    setListTitle(detail.title);
+    setListDescription(detail.description);
+    setVibePrompt(detail.vibePrompt ?? "");
+    setEditingListId(detail.id);
+    setInterview(null);
+    setQaHistory([]);
+    setPublishedList(null);
+    setSourceInfo(null);
+    setError(null);
+    setActiveTab("curate");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function handlePublishList(asNew = false) {
     if (keptMovies.length === 0) {
       setError("Keep at least one movie before saving to Nuvio.");
       return;
     }
-    const finalTitle = listTitle.trim() || `If You Loved ${selectedSeed?.title ?? "This"}`;
+    const finalTitle =
+      listTitle.trim() || `If You Loved ${selectedSeed?.title ?? "This"}`;
 
     setSavingList(true);
     setError(null);
     try {
-      const res = await fetch("/api/lists", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: finalTitle,
-          description: listDescription.trim(),
-          seedTmdbId: seedDetails?.tmdbId ?? selectedSeed?.tmdbId ?? null,
-          seedTitle: seedDetails?.title ?? selectedSeed?.title ?? null,
-          seedYear: seedDetails?.releaseYear ?? selectedSeed?.releaseYear ?? null,
-          seedPosterUrl: seedDetails?.posterUrl ?? selectedSeed?.posterUrl ?? null,
-          vibePrompt: vibePrompt.trim() || null,
-          items: keptMovies,
-        }),
-      });
+      const updatingExisting = Boolean(editingListId) && !asNew;
+      const res = await fetch(
+        updatingExisting ? `/api/lists/${editingListId}` : "/api/lists",
+        {
+          method: updatingExisting ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            updatingExisting
+              ? {
+                  title: finalTitle,
+                  description: listDescription.trim(),
+                  items: keptMovies,
+                }
+              : {
+                  title: finalTitle,
+                  description: listDescription.trim(),
+                  seedTmdbId: seedDetails?.tmdbId ?? selectedSeed?.tmdbId ?? null,
+                  seedTitle: seedDetails?.title ?? selectedSeed?.title ?? null,
+                  seedYear:
+                    seedDetails?.releaseYear ?? selectedSeed?.releaseYear ?? null,
+                  seedPosterUrl:
+                    seedDetails?.posterUrl ?? selectedSeed?.posterUrl ?? null,
+                  vibePrompt: vibePrompt.trim() || null,
+                  items: keptMovies,
+                }
+          ),
+        }
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to publish list");
 
-      const created = data.list as MovieListDetail;
-      setPublishedList(created);
+      const saved = data.list as MovieListDetail;
+      setPublishedList(saved);
+      setEditingListId(saved.id);
       await refreshLists();
       await refreshSettings();
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -431,8 +620,9 @@ export function AppShell({
 
   const hasDraft = recommendations.length > 0;
   const seedPoster = seedDetails?.posterUrl ?? selectedSeed?.posterUrl ?? null;
+  const rawBackdrop = seedDetails?.backdropUrl ?? selectedSeed?.backdropUrl ?? null;
   const seedBackdrop =
-    seedDetails?.backdropUrl ?? selectedSeed?.backdropUrl ?? null;
+    rawBackdrop && rawBackdrop.trim().length > 0 ? rawBackdrop : null;
 
   return (
     <div className="app-shell">
@@ -454,35 +644,69 @@ export function AppShell({
             </div>
           </button>
 
-          <nav className="nav-tabs" aria-label="Main navigation">
+          <div className="topbar-right">
+            <nav className="nav-tabs" aria-label="Main navigation">
+              <button
+                type="button"
+                className={`nav-tab ${activeTab === "curate" ? "active" : ""}`}
+                onClick={() => setActiveTab("curate")}
+              >
+                <Sparkles size={14} /> Curate
+              </button>
+              <button
+                type="button"
+                className={`nav-tab ${activeTab === "lists" ? "active" : ""}`}
+                onClick={() => {
+                  setActiveTab("lists");
+                  refreshLists();
+                }}
+              >
+                <Library size={14} /> My Nuvio Lists
+                {savedLists.length > 0 ? (
+                  <span className="nav-count">{savedLists.length}</span>
+                ) : null}
+              </button>
+              <button
+                type="button"
+                className={`nav-tab ${activeTab === "setup" ? "active" : ""}`}
+                onClick={() => setActiveTab("setup")}
+              >
+                <Settings2 size={14} /> Nuvio Setup
+              </button>
+            </nav>
+
             <button
               type="button"
-              className={`nav-tab ${activeTab === "curate" ? "active" : ""}`}
-              onClick={() => setActiveTab("curate")}
+              className={`ai-pill ${
+                aiStatus?.canUseAi
+                  ? "ready"
+                  : aiStatus?.configured
+                    ? "locked"
+                    : ""
+              }`}
+              onClick={() => setShowAiVault(true)}
+              title="Configure or unlock your encrypted AI API key"
             >
-              <Sparkles size={14} /> Curate
+              {aiStatus?.canUseAi ? (
+                <>
+                  <Sparkles size={13} />
+                  <span>
+                    {PROVIDER_CATALOG[aiStatus.provider ?? "google"].label}
+                  </span>
+                </>
+              ) : aiStatus?.configured ? (
+                <>
+                  <Lock size={13} />
+                  <span>AI Locked</span>
+                </>
+              ) : (
+                <>
+                  <KeyRound size={13} />
+                  <span>Connect AI</span>
+                </>
+              )}
             </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === "lists" ? "active" : ""}`}
-              onClick={() => {
-                setActiveTab("lists");
-                refreshLists();
-              }}
-            >
-              <Library size={14} /> My Nuvio Lists
-              {savedLists.length > 0 ? (
-                <span className="nav-count">{savedLists.length}</span>
-              ) : null}
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeTab === "setup" ? "active" : ""}`}
-              onClick={() => setActiveTab("setup")}
-            >
-              <Settings2 size={14} /> Nuvio Setup
-            </button>
-          </nav>
+          </div>
         </div>
       </header>
 
@@ -759,27 +983,119 @@ export function AppShell({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-lg"
-                        onClick={handleCurate}
-                        disabled={curating}
-                      >
-                        {curating ? (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                        {aiStatus?.canUseAi ? (
                           <>
-                            <Loader2 size={16} className="spin" /> Curating…
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-lg"
+                              onClick={() => handleStartInterview(1)}
+                              disabled={loadingInterview || curating}
+                            >
+                              {loadingInterview ? (
+                                <>
+                                  <Loader2 size={16} className="spin" /> Preparing Questions…
+                                </>
+                              ) : (
+                                <>
+                                  <MessageSquare size={16} /> Guided AI Discovery
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-lg"
+                              onClick={() => handleCurate()}
+                              disabled={curating || loadingInterview}
+                            >
+                              {curating ? (
+                                <>
+                                  <Loader2 size={16} className="spin" /> Curating…
+                                </>
+                              ) : (
+                                <>
+                                  <Sparkles size={16} />{" "}
+                                  {hasDraft ? "Re-curate Now" : "Quick Curate"}
+                                </>
+                              )}
+                            </button>
+                          </>
+                        ) : aiStatus?.configured ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-lg"
+                              onClick={() => setShowAiVault(true)}
+                            >
+                              <Lock size={16} /> Unlock AI to Guide Search
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-lg"
+                              onClick={() => handleCurate()}
+                              disabled={curating}
+                            >
+                              {curating ? (
+                                <>
+                                  <Loader2 size={16} className="spin" /> Curating…
+                                </>
+                              ) : (
+                                <>
+                                  <Sparkles size={16} /> Smart Engine
+                                </>
+                              )}
+                            </button>
                           </>
                         ) : (
                           <>
-                            <Sparkles size={16} />{" "}
-                            {hasDraft ? "Re-curate List" : "Curate Similar Movies"}
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-lg"
+                              onClick={() => handleCurate()}
+                              disabled={curating}
+                            >
+                              {curating ? (
+                                <>
+                                  <Loader2 size={16} className="spin" /> Curating…
+                                </>
+                              ) : (
+                                <>
+                                  <Sparkles size={16} />{" "}
+                                  {hasDraft ? "Re-curate List" : "Curate Similar Movies"}
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-lg"
+                              onClick={() => setShowAiVault(true)}
+                            >
+                              <KeyRound size={15} /> Connect AI for Guided Q&amp;A
+                            </button>
                           </>
                         )}
-                      </button>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
+            ) : null}
+
+            {selectedSeed && interview && !curating ? (
+              <GuidedInterviewPanel
+                seedTitle={seedDetails?.title ?? selectedSeed.title}
+                interview={interview}
+                priorQA={qaHistory}
+                count={requestedCount}
+                onCountChange={setRequestedCount}
+                loadingFollowUp={loadingFollowUp}
+                curating={curating}
+                onAskFollowUp={(answers) =>
+                  handleStartInterview(interview.round + 1, answers)
+                }
+                onFinishAndCurate={(allAnswers) => handleCurate(allAnswers)}
+                onCancel={() => setInterview(null)}
+              />
             ) : null}
 
             {sourceInfo?.warning ? (
@@ -788,23 +1104,24 @@ export function AppShell({
                   <Sparkles size={15} color="#e5a93b" style={{ flexShrink: 0 }} />
                   <span>{sourceInfo.warning}</span>
                 </div>
-                {sourceInfo.warning.includes("Vercel AI Gateway") ? (
-                  <a
-                    href="https://vercel.com/starseed64/~/ai-gateway"
-                    target="_blank"
-                    rel="noreferrer"
+                {!aiStatus?.configured ? (
+                  <button
+                    type="button"
                     className="btn btn-secondary btn-sm"
+                    onClick={() => setShowAiVault(true)}
                   >
-                    Activate AI Credits
-                  </a>
+                    <KeyRound size={13} /> Connect Gemini / AI Key
+                  </button>
                 ) : null}
               </div>
             ) : null}
 
-            {curating ? (
+            {curating || refining ? (
               <div>
                 <div className="section-label">
-                  Curating similar films &amp; verifying IMDb / Rotten Tomatoes scores…
+                  {refining
+                    ? "Refining your lineup with AI & verifying IMDb / Rotten Tomatoes scores…"
+                    : "Curating similar films & verifying IMDb / Rotten Tomatoes scores…"}
                 </div>
                 <div className="movie-grid">
                   {Array.from({ length: requestedCount }).map((_, idx) => (
@@ -860,6 +1177,41 @@ export function AppShell({
                     </div>
                   </div>
 
+                  <div className="refine-bar">
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <input
+                        type="text"
+                        className="text-input"
+                        value={refinePrompt}
+                        onChange={(e) => setRefinePrompt(e.target.value)}
+                        placeholder="Refine this lineup (e.g. 'more courtroom tension, fewer action films, 1990s+')"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && refinePrompt.trim() && !refining) {
+                            handleRefineWithAi();
+                          }
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={refining || !refinePrompt.trim()}
+                      onClick={handleRefineWithAi}
+                    >
+                      <Wand2 size={14} /> Refine Lineup
+                    </button>
+                    {aiStatus?.canUseAi ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={loadingInterview}
+                        onClick={() => handleStartInterview(1)}
+                      >
+                        <MessageSquare size={14} /> Guided Q&amp;A
+                      </button>
+                    ) : null}
+                  </div>
+
                   <div className="review-toolbar">
                     <div className="toolbar-left">
                       <span className="count-summary">
@@ -872,7 +1224,7 @@ export function AppShell({
 
                       {sourceInfo?.source === "ai" ? (
                         <span className="status-pill synced">
-                          AI Curated · Verified on TMDB
+                          AI Curated · {sourceInfo.model}
                         </span>
                       ) : null}
 
@@ -1199,11 +1551,21 @@ export function AppShell({
                     >
                       <Send size={14} /> Push to MDBList
                     </button>
+                    {editingListId ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={savingList || keptMovies.length === 0}
+                        onClick={() => handlePublishList(true)}
+                      >
+                        Save as New
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="btn btn-primary"
                       disabled={savingList || keptMovies.length === 0}
-                      onClick={handlePublishList}
+                      onClick={() => handlePublishList(false)}
                     >
                       {savingList ? (
                         <>
@@ -1211,7 +1573,10 @@ export function AppShell({
                         </>
                       ) : (
                         <>
-                          <Check size={16} /> Save &amp; Publish to Nuvio
+                          <Check size={16} />{" "}
+                          {editingListId
+                            ? "Update Nuvio List"
+                            : "Save & Publish to Nuvio"}
                         </>
                       )}
                     </button>
@@ -1225,18 +1590,21 @@ export function AppShell({
             lists={savedLists}
             onRefreshLists={refreshLists}
             onOpenPushModal={(payload) => setPushModalData(payload)}
+            onLoadIntoStudio={handleLoadIntoStudio}
             onStartCurating={() => setActiveTab("curate")}
           />
         ) : (
           <NuvioSetupView
             settings={settings}
+            aiStatus={aiStatus}
             onSettingsUpdated={(updated) => setSettings(updated)}
+            onOpenAiVault={() => setShowAiVault(true)}
           />
         )}
       </main>
 
       <footer className="app-footer">
-        Cinephind · Powered by TMDB, OMDb, MDBList &amp; Vercel AI Gateway ·
+        Cinephind · Powered by TMDB, OMDb, MDBList &amp; Encrypted AI Vault ·
         Synced live to Nuvio Player
       </footer>
 
@@ -1247,6 +1615,14 @@ export function AppShell({
           movies={pushModalData.movies}
           onClose={() => setPushModalData(null)}
           onSynced={() => refreshLists()}
+        />
+      ) : null}
+
+      {showAiVault ? (
+        <AiVaultModal
+          status={aiStatus}
+          onStatusChanged={(next) => setAiStatus(next)}
+          onClose={() => setShowAiVault(false)}
         />
       ) : null}
     </div>

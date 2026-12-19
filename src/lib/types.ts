@@ -142,6 +142,52 @@ export interface StremioMeta {
   runtime?: string;
 }
 
+export type AiProviderId =
+  | "google"
+  | "openai"
+  | "anthropic"
+  | "openai-compatible";
+
+export interface AiVaultPublicStatus {
+  configured: boolean;
+  unlocked: boolean;
+  canUseAi: boolean;
+  provider: AiProviderId | null;
+  model: string | null;
+  baseUrl: string | null;
+  keyHint: string | null;
+  requirePinForAi: boolean;
+  updatedAt: string | null;
+}
+
+export interface InterviewOption {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface InterviewQuestion {
+  id: string;
+  question: string;
+  helperText: string;
+  allowMultiple: boolean;
+  options: InterviewOption[];
+}
+
+export interface InterviewQAEntry {
+  question: string;
+  selectedOptions: string[];
+  customNote?: string;
+}
+
+export interface InterviewResponse {
+  round: number;
+  introMessage: string;
+  questions: InterviewQuestion[];
+  provider: AiProviderId | "gateway";
+  model: string;
+}
+
 export interface RecommendResponse {
   seedMovie: CuratedMovie;
   suggestedListTitle: string;

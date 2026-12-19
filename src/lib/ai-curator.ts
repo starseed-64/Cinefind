@@ -1,4 +1,4 @@
-import { generateText, Output } from "ai";
+import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import {
   getBasicMovieWithImdbId,
@@ -6,9 +6,53 @@ import {
   getSmartFallbackCandidates,
   resolveCandidateMovie,
   type FallbackSource,
+  type TmdbMovieFullDetails,
 } from "./tmdb";
 import { enrichMoviesWithRatings } from "./ratings";
-import type { CuratedMovie, RecommendResponse } from "./types";
+import { resolveConfiguredAiModel, sanitizeAiError } from "./ai-vault";
+import type {
+  CuratedMovie,
+  InterviewQAEntry,
+  InterviewResponse,
+  RecommendResponse,
+} from "./types";
+
+const InterviewSchema = z.object({
+  introMessage: z
+    .string()
+    .describe(
+      "A brief, friendly 1-sentence message acknowledging the reference movie and what you are narrowing down."
+    ),
+  questions: z
+    .array(
+      z.object({
+        id: z.string(),
+        question: z
+          .string()
+          .describe("A sharp, easy-to-answer question tailored to this movie."),
+        helperText: z
+          .string()
+          .describe("Short 5-10 word hint explaining why this matters."),
+        allowMultiple: z
+          .boolean()
+          .describe("True if picking 1-3 tags makes sense, false for either/or."),
+        options: z
+          .array(
+            z.object({
+              id: z.string(),
+              label: z.string().describe("Short clickable option label (2-6 words)."),
+              description: z
+                .string()
+                .describe("Brief 4-8 word clarifying subtext."),
+            })
+          )
+          .min(3)
+          .max(5),
+      })
+    )
+    .min(2)
+    .max(3),
+});
 
 const CuratorResponseSchema = z.object({
   suggestedListTitle: z
@@ -22,12 +66,12 @@ const CuratorResponseSchema = z.object({
         matchTag: z
           .string()
           .describe(
-            "Short 2-4 word vibe tag (e.g. 'Mind-Bending Heist', 'Slow-Burn Neo-Noir')."
+            "Short 2-4 word vibe tag (e.g. 'Courtroom Thriller', 'Diplomatic Suspense')."
           ),
         reason: z
           .string()
           .describe(
-            "One crisp, spoiler-free sentence explaining why fans of the seed film will love this match."
+            "One crisp, spoiler-free sentence explaining how this matches both the reference film and the user's preferences."
           ),
       })
     )
@@ -37,9 +81,132 @@ const CuratorResponseSchema = z.object({
 export interface CurateOptions {
   seedTmdbId: number;
   vibePrompt?: string;
+  qaHistory?: InterviewQAEntry[];
+  refineInstruction?: string;
+  currentKeptMovies?: Array<{ title: string; year: string }>;
   count?: number;
   excludeTmdbIds?: number[];
   excludeTitles?: string[];
+}
+
+function formatSeedContext(seedDetails: TmdbMovieFullDetails): string {
+  return [
+    `Reference movie: "${seedDetails.title}" (${seedDetails.releaseYear || "Unknown year"})`,
+    seedDetails.directors.length > 0
+      ? `Director(s): ${seedDetails.directors.join(", ")}`
+      : null,
+    seedDetails.genres.length > 0
+      ? `Genres: ${seedDetails.genres.join(", ")}`
+      : null,
+    seedDetails.cast.length > 0
+      ? `Lead cast: ${seedDetails.cast.join(", ")}`
+      : null,
+    seedDetails.keywords.length > 0
+      ? `Key themes & motifs: ${seedDetails.keywords.join(", ")}`
+      : null,
+    seedDetails.overview ? `Plot summary: ${seedDetails.overview}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function formatQaHistory(qaHistory?: InterviewQAEntry[]): string {
+  if (!qaHistory || qaHistory.length === 0) return "";
+  return qaHistory
+    .map((entry, idx) => {
+      const picks =
+        entry.selectedOptions.length > 0
+          ? entry.selectedOptions.join(", ")
+          : "No preset chosen";
+      const note = entry.customNote?.trim()
+        ? ` | Custom note: "${entry.customNote.trim()}"`
+        : "";
+      return `Q${idx + 1}: ${entry.question}\nAnswer: ${picks}${note}`;
+    })
+    .join("\n\n");
+}
+
+export async function generateDiscoveryInterview(opts: {
+  seedTmdbId: number;
+  priorQA?: InterviewQAEntry[];
+  round?: number;
+}): Promise<InterviewResponse> {
+  const aiHandle = await resolveConfiguredAiModel();
+  if (aiHandle.state === "locked") {
+    throw new Error("AI_LOCKED");
+  }
+
+  let model: LanguageModel | string;
+  let provider: InterviewResponse["provider"];
+  let modelId: string;
+
+  if (aiHandle.state === "ready") {
+    model = aiHandle.model;
+    provider = aiHandle.provider;
+    modelId = aiHandle.modelId;
+  } else {
+    // Allow Vercel AI Gateway fallback only if configured/credited; otherwise tell user to connect a key
+    modelId = process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash";
+    model = modelId;
+    provider = "gateway";
+  }
+
+  const seedDetails = await getMovieFullDetails(opts.seedTmdbId);
+  const round = opts.round && opts.round >= 2 ? opts.round : 1;
+  const seedContext = formatSeedContext(seedDetails);
+  const priorText = formatQaHistory(opts.priorQA);
+
+  const prompt =
+    round === 1
+      ? `${seedContext}
+
+Ask 3 crisp, insightful questions to nail down exactly what kind of movies the user wants next based on "${seedDetails.title}".
+- Question 1 should isolate WHICH core appeal of "${seedDetails.title}" they loved most (plot engine, setting, tension style, characters, real-life stakes, etc.).
+- Question 2 should explore WHICH adjacent sub-genre or direction they want to lean toward (for example: courtroom/legal thriller, political/bureaucratic suspense, true-story investigation, covert heist/operation, paranoid conspiracy, etc., adapted naturally to "${seedDetails.title}").
+- Question 3 should nail down tone, pacing, or era (gritty realism vs. slick momentum, classic vs. modern, hidden gems vs. acclaimed essentials).
+Keep options super clear, distinct, and fun to click.`
+      : `${seedContext}
+
+Previous user answers from Round 1:
+${priorText}
+
+The user clicked "Ask Follow-Up Questions" to narrow their taste even further. Ask 2 sharper, non-redundant follow-up questions that build directly on their answers above (for example, narrowing down the exact style of tension, stakes, realism, or moral ambiguity they want) so your final movie picks are uncanny.`;
+
+  try {
+    const { output } = await generateText({
+      model,
+      output: Output.object({ schema: InterviewSchema }),
+      system: [
+        "You are Cinephind, an attentive cinema curator guiding a movie lover to their ideal watchlist.",
+        "Always tailor every question and option specifically to the reference movie and the user's prior answers.",
+        "Avoid generic filler; make options vivid and meaningfully different.",
+      ].join(" "),
+      prompt,
+    });
+
+    if (!output || output.questions.length === 0) {
+      throw new Error("AI did not return discovery questions.");
+    }
+
+    return {
+      round,
+      introMessage: output.introMessage,
+      questions: output.questions,
+      provider,
+      model: modelId,
+    };
+  } catch (err) {
+    const msg = sanitizeAiError(
+      err instanceof Error ? err.message : "Failed to start AI interview"
+    );
+    if (
+      aiHandle.state === "unconfigured" &&
+      /credit card|ai gateway|oidc|unauthorized|token/i.test(msg)
+    ) {
+      throw new Error("AI_UNCONFIGURED");
+    }
+    throw new Error(msg);
+  }
 }
 
 function buildSmartMetadata(
@@ -94,6 +261,11 @@ export async function curateSimilarMovies(
   ]);
   const excludeTitles = (opts.excludeTitles ?? []).filter(Boolean);
 
+  const aiHandle = await resolveConfiguredAiModel();
+  if (aiHandle.state === "locked") {
+    throw new Error("AI_LOCKED");
+  }
+
   const seedDetails = await getMovieFullDetails(opts.seedTmdbId);
 
   const seedMovieBase: CuratedMovie = {
@@ -115,31 +287,41 @@ export async function curateSimilarMovies(
     isSeed: true,
   };
 
-  const modelId = process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash";
+  let model: LanguageModel | string;
+  let usedModel: string | null;
+
+  if (aiHandle.state === "ready") {
+    model = aiHandle.model;
+    usedModel = `${aiHandle.provider}/${aiHandle.modelId}`;
+  } else {
+    const gatewayModel = process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash";
+    model = gatewayModel;
+    usedModel = gatewayModel;
+  }
+
   let source: "ai" | "tmdb-fallback" = "ai";
-  let usedModel: string | null = modelId;
   let warning: string | undefined;
   let suggestedListTitle = `If You Loved ${seedDetails.title}`;
   let curatedMovies: CuratedMovie[] = [];
 
   try {
+    const qaText = formatQaHistory(opts.qaHistory);
+    const keptText =
+      opts.currentKeptMovies && opts.currentKeptMovies.length > 0
+        ? `Movies the user already likes and kept in their list: ${opts.currentKeptMovies
+            .map((m) => `${m.title} (${m.year})`)
+            .join(", ")}`
+        : null;
+
     const contextLines = [
-      `Seed movie: "${seedDetails.title}" (${seedDetails.releaseYear || "Unknown year"})`,
-      seedDetails.directors.length > 0
-        ? `Director(s): ${seedDetails.directors.join(", ")}`
-        : null,
-      seedDetails.genres.length > 0
-        ? `Genres: ${seedDetails.genres.join(", ")}`
-        : null,
-      seedDetails.cast.length > 0
-        ? `Lead cast: ${seedDetails.cast.join(", ")}`
-        : null,
-      seedDetails.keywords.length > 0
-        ? `Key themes & motifs: ${seedDetails.keywords.join(", ")}`
-        : null,
-      seedDetails.overview ? `Plot summary: ${seedDetails.overview}` : null,
+      formatSeedContext(seedDetails),
+      qaText ? `\nUser's guided discovery answers:\n${qaText}` : null,
       opts.vibePrompt?.trim()
-        ? `\nUser's curation direction / mood preference: "${opts.vibePrompt.trim()}"`
+        ? `\nUser's extra direction / vibe: "${opts.vibePrompt.trim()}"`
+        : null,
+      keptText ? `\n${keptText}` : null,
+      opts.refineInstruction?.trim()
+        ? `\nRefinement request for this new pass: "${opts.refineInstruction.trim()}"`
         : null,
       excludeTitles.length > 0
         ? `\nDo NOT recommend the seed movie or any of these already-listed films: ${excludeTitles.join(", ")}`
@@ -149,16 +331,15 @@ export async function curateSimilarMovies(
       .join("\n");
 
     const { output } = await generateText({
-      model: modelId,
+      model,
       output: Output.object({ schema: CuratorResponseSchema }),
       system: [
-        "You are an expert cinema curator creating movie recommendation lists for a film lover.",
-        "Prioritize deep tonal, thematic, visual, structural, and emotional resonance over lazy surface-level genre overlap.",
-        "Mix acclaimed essentials with compelling under-the-radar gems when appropriate.",
+        "You are an expert cinema curator creating hyper-targeted movie recommendation lists for a film lover.",
+        "Honor the user's guided discovery answers and refinement notes above everything else—if they leaned toward courtroom thrillers, espionage, slow-burn procedurals, or a specific mood from the reference film, weight your picks strongly in that exact direction while preserving what made the reference film great.",
         "Only recommend real, released feature films (no TV series, no shorts, no unreleased movies).",
-        "Keep each curator reason to ONE vivid, spoiler-free sentence.",
+        "Keep each curator reason to ONE vivid, spoiler-free sentence linking it to both the reference film and the user's preferences.",
       ].join(" "),
-      prompt: `${contextLines}\n\nRecommend exactly ${candidateAsk} distinct feature films ordered from strongest match to most adventurous pick. Also propose a crisp, evocative list title (3-6 words).`,
+      prompt: `${contextLines}\n\nRecommend exactly ${candidateAsk} distinct feature films ordered from strongest match to most adventurous pick. Also propose a crisp, evocative list title (3-6 words) reflecting their chosen angle.`,
     });
 
     if (output?.suggestedListTitle?.trim()) {
@@ -207,23 +388,39 @@ export async function curateSimilarMovies(
       );
     }
   } catch (err) {
+    const rawMsg = sanitizeAiError(err instanceof Error ? err.message : "");
+    // If user explicitly connected their own AI key and it failed, surface the sanitized error clearly
+    if (aiHandle.state === "ready") {
+      throw new Error(
+        `Connected AI (${aiHandle.provider}/${aiHandle.modelId}) failed: ${rawMsg || "Unknown error"}`
+      );
+    }
+
     source = "tmdb-fallback";
     usedModel = null;
-    const rawMsg = err instanceof Error ? err.message : "";
     const needsGatewayCredit =
       /credit card|ai gateway credit|insufficient credits|gateway/i.test(rawMsg);
 
     warning = needsGatewayCredit
-      ? "Using Cinephind Smart Engine (TMDB signals + critic scores). Activate free credits in Vercel AI Gateway to unlock AI mood & theme curation."
+      ? "Using Cinephind Smart Engine (TMDB signals + critic scores). Connect your own Gemini / OpenAI / Anthropic key to unlock Guided AI Questions & deep curation."
       : rawMsg
-        ? `Using Cinephind Smart Engine (AI curator unavailable: ${rawMsg.slice(0, 100)}).`
+        ? `Using Cinephind Smart Engine (${rawMsg.slice(0, 100)}).`
         : "Using Cinephind Smart Engine (TMDB signals + critic scores).";
 
     const smartCandidates = await getSmartFallbackCandidates(
       seedDetails,
       excludeTmdbSet,
       candidateAsk,
-      opts.vibePrompt
+      [
+        opts.vibePrompt,
+        opts.refineInstruction,
+        ...(opts.qaHistory ?? []).flatMap((q) => [
+          ...q.selectedOptions,
+          q.customNote ?? "",
+        ]),
+      ]
+        .filter(Boolean)
+        .join(" ")
     );
 
     const resolvedFallback = await Promise.allSettled(
