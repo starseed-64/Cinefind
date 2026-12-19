@@ -152,7 +152,7 @@ img {
 .topbar-inner {
   max-width: var(--max-width);
   margin: 0 auto;
-  padding: 26px 148px;
+  padding: 26px 198px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -416,13 +416,13 @@ img {
       rgba(11, 11, 13, 0.12) 100%
     ),
     radial-gradient(
-      ellipse 30% 20% at 18% 6%,
+      ellipse 30% 20% at 22% 6%,
       rgba(11, 11, 13, 0.88) 0%,
       rgba(11, 11, 13, 0.56) 54%,
       transparent 100%
     ),
     radial-gradient(
-      ellipse 40% 22% at 76% 6%,
+      ellipse 40% 22% at 72% 6%,
       rgba(11, 11, 13, 0.88) 0%,
       rgba(11, 11, 13, 0.58) 56%,
       transparent 100%
@@ -581,6 +581,45 @@ img {
 
 .search-input::placeholder {
   color: var(--text-muted);
+}
+
+.search-input-box.centered .search-icon {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.search-input-box.centered:focus-within .search-icon,
+.search-input-box.centered.has-query .search-icon {
+  opacity: 1;
+}
+
+.search-centered-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 20px;
+  color: var(--text-muted);
+  font-size: 15px;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.15s ease;
+}
+
+.search-centered-placeholder svg {
+  flex-shrink: 0;
+}
+
+.search-input-box.centered:focus-within .search-centered-placeholder {
+  opacity: 0;
+}
+
+.search-input.centered {
+  text-align: center;
 }
 
 .search-right-slot {
@@ -1991,6 +2030,12 @@ img {
 }
 
 /* Responsive */
+@media (max-width: 1200px) {
+  .topbar-inner {
+    padding: 24px 96px;
+  }
+}
+
 @media (max-width: 1024px) {
   .topbar-inner {
     padding: 20px 32px;

@@ -1287,7 +1287,7 @@ export function AppShell({
                     leave with a list.
                   </h1>
                   <p className="hero-subtitle">
-                    AI-powered curated Lists for Movies &amp; Documentaries.
+                    AI-powered curated lists for Movies &amp; Documentaries.
                   </p>
                 </>
               ) : null}

@@ -89,10 +89,16 @@ export function MovieSearchBox({
 
   return (
     <div className="search-wrap" ref={wrapRef}>
-      <div className={`search-input-box ${compact ? "compact" : ""}`}>
+      <div className={`search-input-box ${compact ? "compact" : "centered"} ${query ? "has-query" : ""}`}>
         <span className="search-icon">
           <Search size={compact ? 16 : 18} />
         </span>
+        {!compact && !query ? (
+          <span className="search-centered-placeholder" aria-hidden="true">
+            <Search size={18} />
+            <span>{placeholder}</span>
+          </span>
+        ) : null}
         <input
           id={id}
           type="text"
@@ -101,8 +107,9 @@ export function MovieSearchBox({
           onFocus={() => {
             if (results.length > 0 || error) setOpen(true);
           }}
-          placeholder={placeholder}
-          className={`search-input ${compact ? "compact" : ""}`}
+          placeholder={compact ? placeholder : ""}
+          aria-label={placeholder}
+          className={`search-input ${compact ? "compact" : "centered"}`}
           autoComplete="off"
           autoFocus={autoFocus}
         />
