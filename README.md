@@ -265,7 +265,7 @@ npx tsc --noEmit && npm run lint && npm run build
 
 <br />
 
-## Addon Endpoints
+## Addon & AI Vault Endpoints
 
 <br />
 
@@ -274,6 +274,9 @@ npx tsc --noEmit && npm run lint && npm run build
 | `GET /addon/:token/manifest.json` | Stremio v3 manifest listing `Latest Curated List` and every active curated list |
 | `GET /addon/:token/catalog/movie/latest.json` | Movies in the most recently created active list |
 | `GET /addon/:token/catalog/movie/list-:slug.json` | Movies in a specific curated list (supports optional `skip` pagination) |
+| `GET / POST / DELETE /api/ai/config` | Read public Vault status (never exposes keys), verify & encrypt a new API key, or remove it (PIN-protected) |
+| `POST /api/ai/unlock` & `POST /api/ai/lock` | Unlock the AI Vault with your Owner PIN (sets HMAC-signed `HttpOnly` cookie) or lock the session |
+| `POST /api/ai/interview` | Generate multi-round Guided AI Discovery questions tailored to your seed movie |
 
 <br />
 
