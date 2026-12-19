@@ -788,12 +788,14 @@ export function AppShell({
                     className="hero-emblem"
                   />
                   <h1 className="hero-title">
-                    One film in. Your next obsession, found.
+                    Start with one movie. Leave with a watchlist.
                   </h1>
                   <p className="hero-subtitle">
-                    Drop in a movie you loved. Cinephind curates deeply similar
-                    films with IMDb &amp; Rotten Tomatoes scores so you can refine
-                    the lineup and send it straight to Nuvio on your Nvidia Shield.
+                    AI-powered movie discovery that pulls similar titles with
+                    IMDb, Rotten Tomatoes, and Metacritic scores. Curate your
+                    lineup in a clean visual review grid and sync finished lists
+                    straight to Nuvio or Stremio Player - with optional MDBList
+                    support.
                   </p>
                 </>
               ) : null}

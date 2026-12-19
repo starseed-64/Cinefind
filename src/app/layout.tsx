@@ -25,9 +25,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Cinephind — AI Movie Discovery for Nuvio Player",
+  title: "Cinephind — Start with one movie. Leave with a watchlist.",
   description:
-    "Pick a movie you love, let Cinephind curate similar films with IMDb & Rotten Tomatoes ratings, refine your lineup, and sync lists straight to Nuvio Player on your Nvidia Shield.",
+    "AI-powered movie discovery that pulls similar titles with IMDb, Rotten Tomatoes, and Metacritic scores. Curate your lineup in a clean visual review grid and sync finished lists straight to Nuvio or Stremio Player - with optional MDBList support.",
   icons: {
     icon: "/icon.svg",
     apple: "/cinephind-logo.png",
