@@ -430,10 +430,13 @@ export function AppShell({
       setSeedDetails(payload.seedMovie);
       setRecommendations(payload.recommendations);
       setListTitle(payload.suggestedListTitle);
+      const seedIsDoc =
+        payload.seedMovie.mediaType === "tv" ||
+        payload.seedMovie.genres.some((g) => g.toLowerCase() === "documentary");
       setListDescription(
         vibePrompt.trim()
           ? `Curated from ${payload.seedMovie.title} — ${vibePrompt.trim()}`
-          : `Curated similar movies inspired by ${payload.seedMovie.title} (${payload.seedMovie.releaseYear}).`
+          : `Curated similar ${seedIsDoc ? "documentaries" : "movies"} inspired by ${payload.seedMovie.title} (${payload.seedMovie.releaseYear}).`
       );
       setSourceInfo({
         source: payload.source,
@@ -1129,6 +1132,18 @@ export function AppShell({
   const rawBackdrop = seedDetails?.backdropUrl ?? selectedSeed?.backdropUrl ?? null;
   const seedBackdrop =
     rawBackdrop && rawBackdrop.trim().length > 0 ? rawBackdrop : null;
+  const isSeedDocSeries =
+    (seedDetails?.mediaType ?? selectedSeed?.mediaType) === "tv";
+  const isSeedDocumentary = Boolean(
+    isSeedDocSeries ||
+      selectedSeed?.isDocumentary ||
+      seedDetails?.genres?.some((g) => g.toLowerCase() === "documentary")
+  );
+  const seedKind: "movie" | "documentary" | "docuseries" = isSeedDocSeries
+    ? "docuseries"
+    : isSeedDocumentary
+      ? "documentary"
+      : "movie";
 
   return (
     <div className="app-shell">
@@ -1240,7 +1255,9 @@ export function AppShell({
                   <CheckCircle2 size={19} style={{ flexShrink: 0 }} />
                   <div>
                     <strong>&ldquo;{publishedList.title}&rdquo; is live in Nuvio</strong>{" "}
-                    — {publishedList.items.length} movies synced to your addon.
+                    — {publishedList.items.length}{" "}
+                    {publishedList.items.length === 1 ? "title" : "titles"} synced
+                    to your addon.
                   </div>
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -1455,7 +1472,7 @@ export function AppShell({
                           setPublishedList(null);
                         }}
                       >
-                        Change Movie
+                        {isSeedDocumentary ? "Change Title" : "Change Movie"}
                       </button>
                     </div>
 
@@ -1494,7 +1511,7 @@ export function AppShell({
 
                       <div className="control-group">
                         <label htmlFor="era-select" className="control-label">
-                          Movie Era
+                          {isSeedDocumentary ? "Release Era" : "Movie Era"}
                         </label>
                         <select
                           id="era-select"
@@ -1651,7 +1668,11 @@ export function AppShell({
                               ) : (
                                 <>
                                   <Sparkles size={16} />{" "}
-                                  {hasDraft ? "Re-curate List" : "Curate Similar Movies"}
+                                  {hasDraft
+                                    ? "Re-curate List"
+                                    : isSeedDocumentary
+                                      ? "Curate Similar Documentaries"
+                                      : "Curate Similar Movies"}
                                 </>
                               )}
                             </button>
@@ -1678,6 +1699,7 @@ export function AppShell({
               <GuidedInterviewPanel
                 key={`${selectedSeed.tmdbId}-${interview.round}`}
                 seedTitle={seedDetails?.title ?? selectedSeed.title}
+                seedKind={seedKind}
                 interview={interview}
                 priorQA={qaHistory}
                 count={requestedCount}
@@ -1816,8 +1838,16 @@ export function AppShell({
                   <div className="review-toolbar">
                     <div className="toolbar-left">
                       <span className="count-summary">
-                        <strong>{keptMovies.length}</strong> movie
-                        {keptMovies.length === 1 ? "" : "s"} kept
+                        <strong>{keptMovies.length}</strong>{" "}
+                        {isSeedDocumentary ||
+                        keptMovies.some((m) => m.mediaType === "tv")
+                          ? keptMovies.length === 1
+                            ? "title"
+                            : "titles"
+                          : keptMovies.length === 1
+                            ? "movie"
+                            : "movies"}{" "}
+                        kept
                         {removedMovies.length > 0
                           ? ` · ${removedMovies.length} removed`
                           : ""}
@@ -1847,7 +1877,8 @@ export function AppShell({
                         className="btn btn-secondary btn-sm"
                         onClick={() => setShowAddDrawer((v) => !v)}
                       >
-                        <Plus size={14} /> Add Movie
+                        <Plus size={14} />{" "}
+                        {isSeedDocumentary ? "Add Title" : "Add Movie"}
                       </button>
                       <button
                         type="button"
@@ -1875,7 +1906,11 @@ export function AppShell({
                           compact
                           autoFocus
                           id="manual-add-search"
-                          placeholder="Search TMDB to add any movie manually…"
+                          placeholder={
+                            isSeedDocumentary
+                              ? "Search TMDB to add any documentary or movie manually…"
+                              : "Search TMDB to add any movie manually…"
+                          }
                           onSelect={handleManualAdd}
                         />
                       </div>

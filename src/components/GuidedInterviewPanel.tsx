@@ -17,6 +17,7 @@ import type {
 
 interface GuidedInterviewPanelProps {
   seedTitle: string;
+  seedKind?: "movie" | "documentary" | "docuseries";
   interview: InterviewResponse;
   priorQA: InterviewQAEntry[];
   count: 8 | 12 | 16;
@@ -33,6 +34,7 @@ interface GuidedInterviewPanelProps {
 
 export function GuidedInterviewPanel({
   seedTitle,
+  seedKind = "movie",
   interview,
   priorQA,
   count,
@@ -85,9 +87,19 @@ export function GuidedInterviewPanel({
   }
 
   const combinedEntries = [...priorQA, ...buildCurrentEntries()];
+  const isDoc = seedKind === "documentary" || seedKind === "docuseries";
 
   return (
-    <section className="interview-panel" aria-label="Guided AI movie discovery">
+    <section
+      className="interview-panel"
+      aria-label={
+        seedKind === "docuseries"
+          ? "Guided AI docuseries discovery"
+          : isDoc
+            ? "Guided AI documentary discovery"
+            : "Guided AI movie discovery"
+      }
+    >
       <div className="interview-header">
         <div>
           <div className="interview-eyebrow">
@@ -142,7 +154,11 @@ export function GuidedInterviewPanel({
             <div className="interview-q-head">
               <span className="step-num">1</span>
               <div>
-                <div className="interview-q-text">How old can the movies be?</div>
+                <div className="interview-q-text">
+                  {isDoc
+                    ? "How old can the documentaries be?"
+                    : "How old can the movies be?"}
+                </div>
                 <div className="interview-q-helper">
                   Hard release-year boundary — skip older decades like the 50s or 60s
                   {yearBoundsLabel ? ` · Active: ${yearBoundsLabel}` : " · Any era"}
@@ -256,7 +272,11 @@ export function GuidedInterviewPanel({
                     [q.id]: e.target.value,
                   }))
                 }
-                placeholder="Or describe it in your own words (e.g. courtroom thriller, whistleblower drama)…"
+                placeholder={
+                  isDoc
+                    ? "Or describe it in your own words (e.g. investigative, nature, true crime)…"
+                    : "Or describe it in your own words (e.g. courtroom thriller, whistleblower drama)…"
+                }
               />
             </div>
           );
@@ -266,7 +286,11 @@ export function GuidedInterviewPanel({
       <div className="interview-footer">
         <div className="control-group" style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <span className="control-label">List size</span>
-          <div className="segmented" role="group" aria-label="Movie count">
+          <div
+            className="segmented"
+            role="group"
+            aria-label={isDoc ? "Documentary count" : "Movie count"}
+          >
             {([8, 12, 16] as const).map((n) => (
               <button
                 key={n}
@@ -308,11 +332,13 @@ export function GuidedInterviewPanel({
           >
             {curating ? (
               <>
-                <Loader2 size={16} className="spin" /> Curating Your Movies…
+                <Loader2 size={16} className="spin" />{" "}
+                {isDoc ? "Curating Documentaries…" : "Curating Your Movies…"}
               </>
             ) : (
               <>
-                <Sparkles size={16} /> Find My Movies
+                <Sparkles size={16} />{" "}
+                {isDoc ? "Find Documentaries" : "Find My Movies"}
               </>
             )}
           </button>
