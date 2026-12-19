@@ -12,6 +12,7 @@ import {
   KeyRound,
   Library,
   Loader2,
+  LogIn,
   LogOut,
   MessageSquare,
   Plus,
@@ -26,6 +27,7 @@ import {
 import type {
   AiVaultPublicStatus,
   AppSettings,
+  AuthUserSummary,
   CuratedMovie,
   InterviewQAEntry,
   InterviewResponse,
@@ -60,6 +62,7 @@ const FALLBACK_STARTER_MOVIES: Array<{ tmdbId: number; title: string; year: stri
 ];
 
 interface AppShellProps {
+  initialUser: AuthUserSummary | null;
   initialSettings: AppSettings | null;
   initialLists: MovieListSummary[];
   initialAiStatus?: AiVaultPublicStatus | null;
@@ -67,11 +70,13 @@ interface AppShellProps {
 }
 
 export function AppShell({
+  initialUser,
   initialSettings,
   initialLists,
   initialAiStatus = null,
   starterMovies = [],
 }: AppShellProps) {
+  const currentUser = initialUser;
   const [activeTab, setActiveTab] = useState<Tab>("curate");
   const [settings, setSettings] = useState<AppSettings | null>(initialSettings);
   const [savedLists, setSavedLists] = useState<MovieListSummary[]>(initialLists);
@@ -156,7 +161,7 @@ export function AppShell({
   }, []);
 
   useEffect(() => {
-    if (initialSettings) return;
+    if (!currentUser || initialSettings) return;
     let cancelled = false;
     fetch("/api/settings", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
@@ -169,7 +174,15 @@ export function AppShell({
     return () => {
       cancelled = true;
     };
-  }, [initialSettings]);
+  }, [currentUser, initialSettings]);
+
+  function openAiVaultOrSignIn() {
+    if (!currentUser) {
+      window.location.assign("/login");
+      return;
+    }
+    setShowAiVault(true);
+  }
 
   const keptMovies = useMemo(() => {
     const activeRecs = recommendations.filter((m) => !removedIds.has(m.tmdbId));
@@ -268,8 +281,12 @@ export function AppShell({
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === "AI_LOCKED" || data.code === "AI_UNCONFIGURED") {
-          setShowAiVault(true);
+        if (data.code === "AUTH_REQUIRED") {
+          window.location.assign("/login");
+          return;
+        }
+        if (data.code === "AI_UNCONFIGURED") {
+          openAiVaultOrSignIn();
         }
         throw new Error(data.error || "Failed to start AI interview");
       }
@@ -565,6 +582,10 @@ export function AppShell({
   }
 
   async function handlePublishList(asNew = false) {
+    if (!currentUser) {
+      window.location.assign("/login");
+      return;
+    }
     if (keptMovies.length === 0) {
       setError("Keep at least one movie before saving to Nuvio.");
       return;
@@ -694,39 +715,51 @@ export function AppShell({
             </nav>
 
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <button
-                type="button"
-                className={`ai-pill ${aiStatus?.canUseAi ? "ready" : ""}`}
-                onClick={() => setShowAiVault(true)}
-                title="Configure your encrypted AI API key"
-              >
-                {aiStatus?.canUseAi ? (
-                  <>
-                    <Sparkles size={13} />
-                    <span>
-                      {aiStatus.activeLabel ||
-                        getPresetMeta(aiStatus.presetId, aiStatus.provider).shortLabel}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <KeyRound size={13} />
-                    <span>Connect AI</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={async () => {
-                  await fetch("/api/auth/logout", { method: "POST" });
-                  window.location.assign("/login");
-                }}
-                title="Sign out of Cinephind"
-                aria-label="Sign out"
-              >
-                <LogOut size={14} />
-              </button>
+              {currentUser ? (
+                <>
+                  <button
+                    type="button"
+                    className={`ai-pill ${aiStatus?.canUseAi ? "ready" : ""}`}
+                    onClick={openAiVaultOrSignIn}
+                    title="Configure your encrypted AI API key"
+                  >
+                    {aiStatus?.canUseAi ? (
+                      <>
+                        <Sparkles size={13} />
+                        <span>
+                          {aiStatus.activeLabel ||
+                            getPresetMeta(aiStatus.presetId, aiStatus.provider).shortLabel}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <KeyRound size={13} />
+                        <span>Connect AI</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={async () => {
+                      await fetch("/api/auth/logout", { method: "POST" });
+                      window.location.assign("/");
+                    }}
+                    title={`Sign out (${currentUser.email ?? "account"})`}
+                    aria-label="Sign out"
+                  >
+                    <LogOut size={14} />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => window.location.assign("/login")}
+                >
+                  <LogIn size={13} /> Sign In
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1137,9 +1170,12 @@ export function AppShell({
                             <button
                               type="button"
                               className="btn btn-secondary btn-lg"
-                              onClick={() => setShowAiVault(true)}
+                              onClick={openAiVaultOrSignIn}
                             >
-                              <KeyRound size={15} /> Connect AI for Guided Q&amp;A
+                              <KeyRound size={15} />{" "}
+                              {currentUser
+                                ? "Connect AI for Guided Q&A"
+                                : "Sign In for Guided AI & Sync"}
                             </button>
                           </>
                         )}
@@ -1185,9 +1221,10 @@ export function AppShell({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={() => setShowAiVault(true)}
+                    onClick={openAiVaultOrSignIn}
                   >
-                    <KeyRound size={13} /> Connect AI API Key
+                    <KeyRound size={13} />{" "}
+                    {currentUser ? "Connect AI API Key" : "Sign In / Create Account"}
                   </button>
                 ) : null}
               </div>
@@ -1614,7 +1651,11 @@ export function AppShell({
                       type="button"
                       className="btn btn-secondary"
                       disabled={keptMovies.length === 0}
-                      onClick={() =>
+                      onClick={() => {
+                        if (!currentUser) {
+                          window.location.assign("/login");
+                          return;
+                        }
                         setPushModalData({
                           listTitle:
                             listTitle.trim() ||
@@ -1623,8 +1664,8 @@ export function AppShell({
                             imdbId: m.imdbId,
                             tmdbId: m.tmdbId,
                           })),
-                        })
-                      }
+                        });
+                      }}
                     >
                       <Send size={14} /> Push to MDBList
                     </button>
@@ -1662,6 +1703,36 @@ export function AppShell({
               </>
             ) : null}
           </>
+        ) : !currentUser ? (
+          <section className="panel" style={{ maxWidth: 540, margin: "48px auto", textAlign: "center", alignItems: "center" }}>
+            <KeyRound size={26} color="#e5a93b" />
+            <h2 className="panel-title">
+              {activeTab === "lists"
+                ? "Sign in to save & manage your lists"
+                : "Sign in for your private Nuvio addon URL"}
+            </h2>
+            <p className="panel-desc">
+              Every free account gets its own isolated movie lists, personal
+              Nuvio / Stremio addon link, and AES-256 encrypted API key vault
+              (AI, MDBList, and RPDB).
+            </p>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginTop: 6 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => window.location.assign("/login")}
+              >
+                <LogIn size={14} /> Sign In / Create Account
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setActiveTab("curate")}
+              >
+                Continue with Smart Engine
+              </button>
+            </div>
+          </section>
         ) : activeTab === "lists" ? (
           <MyListsView
             lists={savedLists}
@@ -1675,7 +1746,7 @@ export function AppShell({
             settings={settings}
             aiStatus={aiStatus}
             onSettingsUpdated={(updated) => setSettings(updated)}
-            onOpenAiVault={() => setShowAiVault(true)}
+            onOpenAiVault={openAiVaultOrSignIn}
           />
         )}
       </main>

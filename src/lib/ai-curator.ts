@@ -84,6 +84,7 @@ const CuratorResponseSchema = z.object({
 });
 
 export interface CurateOptions {
+  userId: string | null;
   seedTmdbId: number;
   vibePrompt?: string;
   qaHistory?: InterviewQAEntry[];
@@ -185,33 +186,22 @@ async function generateStructuredWithFallback<T>(params: {
 }
 
 export async function generateDiscoveryInterview(opts: {
+  userId: string;
   seedTmdbId: number;
   priorQA?: InterviewQAEntry[];
   round?: number;
   minReleaseYear?: number | null;
   maxReleaseYear?: number | null;
 }): Promise<InterviewResponse> {
-  const aiHandle = await resolveConfiguredAiModel();
-  if (aiHandle.state === "locked") {
-    throw new Error("AI_LOCKED");
+  const aiHandle = await resolveConfiguredAiModel(opts.userId);
+  if (aiHandle.state !== "ready") {
+    throw new Error("AI_UNCONFIGURED");
   }
 
-  let model: LanguageModel | string;
-  let provider: InterviewResponse["provider"];
-  let modelId: string;
-  let apiKeyForRedaction: string | undefined;
-
-  if (aiHandle.state === "ready") {
-    model = aiHandle.model;
-    provider = aiHandle.provider;
-    modelId = aiHandle.modelId;
-    apiKeyForRedaction = aiHandle.apiKey;
-  } else {
-    // Allow Vercel AI Gateway fallback only if configured/credited; otherwise tell user to connect a key
-    modelId = process.env.AI_GATEWAY_MODEL || "google/gemini-3.5-flash-lite";
-    model = modelId;
-    provider = "gateway";
-  }
+  const model: LanguageModel = aiHandle.model;
+  const provider: InterviewResponse["provider"] = aiHandle.provider;
+  const modelId: string = aiHandle.modelId;
+  const apiKeyForRedaction: string = aiHandle.apiKey;
 
   const seedDetails = await getMovieFullDetails(opts.seedTmdbId);
   const round = opts.round && opts.round >= 2 ? opts.round : 1;
@@ -281,12 +271,6 @@ The user clicked "Ask Follow-Up Questions" to narrow their taste even further. A
       err instanceof Error ? err.message : "Failed to start AI interview",
       apiKeyForRedaction
     );
-    if (
-      aiHandle.state === "unconfigured" &&
-      /credit card|ai gateway|oidc|unauthorized|token/i.test(msg)
-    ) {
-      throw new Error("AI_UNCONFIGURED");
-    }
     throw new Error(msg);
   }
 }
@@ -346,11 +330,7 @@ export async function curateSimilarMovies(
   ]);
   const excludeTitles = (opts.excludeTitles ?? []).filter(Boolean);
 
-  const aiHandle = await resolveConfiguredAiModel();
-  if (aiHandle.state === "locked") {
-    throw new Error("AI_LOCKED");
-  }
-
+  const aiHandle = await resolveConfiguredAiModel(opts.userId);
   const seedDetails = await getMovieFullDetails(opts.seedTmdbId);
 
   const seedMovieBase: CuratedMovie = {
@@ -372,152 +352,138 @@ export async function curateSimilarMovies(
     isSeed: true,
   };
 
-  let model: LanguageModel | string;
-  let usedModel: string | null;
-  let apiKeyForRedaction: string | undefined;
-
-  if (aiHandle.state === "ready") {
-    model = aiHandle.model;
-    usedModel = `${aiHandle.label} (${aiHandle.modelId})`;
-    apiKeyForRedaction = aiHandle.apiKey;
-  } else {
-    const gatewayModel = process.env.AI_GATEWAY_MODEL || "google/gemini-3.5-flash-lite";
-    model = gatewayModel;
-    usedModel = gatewayModel;
-  }
-
+  let usedModel: string | null = null;
   let source: "ai" | "tmdb-fallback" = "ai";
   let warning: string | undefined;
   let suggestedListTitle = `If You Loved ${seedDetails.title}`;
   let curatedMovies: CuratedMovie[] = [];
 
-  try {
-    const qaText = formatQaHistory(opts.qaHistory);
-    const keptText =
-      opts.currentKeptMovies && opts.currentKeptMovies.length > 0
-        ? `Movies the user already likes and kept in their list: ${opts.currentKeptMovies
-            .map((m) => `${m.title} (${m.year})`)
-            .join(", ")}`
-        : null;
+  if (aiHandle.state === "ready") {
+    const model: LanguageModel = aiHandle.model;
+    usedModel = `${aiHandle.label} (${aiHandle.modelId})`;
+    const apiKeyForRedaction = aiHandle.apiKey;
 
-    const contextLines = [
-      formatSeedContext(seedDetails),
-      yearBoundsLabel
-        ? `\nSTRICT RELEASE YEAR BOUNDARY: Every recommended movie MUST be released ${yearBoundsLabel}. Do NOT include any film released outside this range.`
-        : null,
-      qaText ? `\nUser's guided discovery answers:\n${qaText}` : null,
-      opts.vibePrompt?.trim()
-        ? `\nUser's extra direction / vibe: "${opts.vibePrompt.trim()}"`
-        : null,
-      keptText ? `\n${keptText}` : null,
-      opts.refineInstruction?.trim()
-        ? `\nRefinement request for this new pass: "${opts.refineInstruction.trim()}"`
-        : null,
-      excludeTitles.length > 0
-        ? `\nDo NOT recommend the seed movie or any of these already-listed films: ${excludeTitles.join(", ")}`
-        : `\nDo NOT recommend "${seedDetails.title}" itself.`,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    try {
+      const qaText = formatQaHistory(opts.qaHistory);
+      const keptText =
+        opts.currentKeptMovies && opts.currentKeptMovies.length > 0
+          ? `Movies the user already likes and kept in their list: ${opts.currentKeptMovies
+              .map((m) => `${m.title} (${m.year})`)
+              .join(", ")}`
+          : null;
 
-    const output = await generateStructuredWithFallback({
-      model,
-      schema: CuratorResponseSchema,
-      system: [
-        "You are an expert cinema curator creating hyper-targeted movie recommendation lists for a film lover.",
-        "Honor the user's guided discovery answers and refinement notes above everything else—if they leaned toward courtroom thrillers, espionage, slow-burn procedurals, or a specific mood from the reference film, weight your picks strongly in that exact direction while preserving what made the reference film great.",
-        "Only recommend real, released feature films (no TV series, no shorts, no unreleased movies).",
+      const contextLines = [
+        formatSeedContext(seedDetails),
         yearBoundsLabel
-          ? `Strictly obey the release-year boundary (${yearBoundsLabel}); never recommend films older or newer than allowed.`
+          ? `\nSTRICT RELEASE YEAR BOUNDARY: Every recommended movie MUST be released ${yearBoundsLabel}. Do NOT include any film released outside this range.`
           : null,
-        "Keep each curator reason to ONE vivid, spoiler-free sentence linking it to both the reference film and the user's preferences.",
+        qaText ? `\nUser's guided discovery answers:\n${qaText}` : null,
+        opts.vibePrompt?.trim()
+          ? `\nUser's extra direction / vibe: "${opts.vibePrompt.trim()}"`
+          : null,
+        keptText ? `\n${keptText}` : null,
+        opts.refineInstruction?.trim()
+          ? `\nRefinement request for this new pass: "${opts.refineInstruction.trim()}"`
+          : null,
+        excludeTitles.length > 0
+          ? `\nDo NOT recommend the seed movie or any of these already-listed films: ${excludeTitles.join(", ")}`
+          : `\nDo NOT recommend "${seedDetails.title}" itself.`,
       ]
         .filter(Boolean)
-        .join(" "),
-      prompt: `${contextLines}\n\nRecommend exactly ${candidateAsk} distinct feature films ordered from strongest match to most adventurous pick. Also propose a crisp, evocative list title (3-6 words) reflecting their chosen angle.`,
-      jsonShapeHint: JSON.stringify({
-        suggestedListTitle: "Evocative 3-6 Word List Title",
-        recommendations: [
-          {
-            title: "Exact Movie Title",
-            year: 2012,
-            matchTag: "Courtroom Thriller",
-            reason: "One crisp, spoiler-free sentence linking to the reference movie and preferences.",
-          },
-        ],
-      }),
-    });
+        .join("\n");
 
-    if (output?.suggestedListTitle?.trim()) {
-      suggestedListTitle = output.suggestedListTitle.trim();
-    }
-
-    const aiCandidates = output?.recommendations ?? [];
-    const resolvedResults = await Promise.allSettled(
-      aiCandidates.map((rec) => resolveCandidateMovie(rec.title, rec.year))
-    );
-
-    const seenImdb = new Set<string>(
-      seedDetails.imdbId ? [seedDetails.imdbId] : []
-    );
-    const seenTmdb = new Set<number>(excludeTmdbSet);
-
-    for (let i = 0; i < aiCandidates.length; i++) {
-      const rec = aiCandidates[i];
-      const settled = resolvedResults[i];
-      if (settled.status !== "fulfilled" || !settled.value) continue;
-
-      const resolved = settled.value;
-      if (seenTmdb.has(resolved.tmdbId) || seenImdb.has(resolved.imdbId)) {
-        continue;
-      }
-      if (!isYearWithinBounds(resolved.releaseYear, yearBounds)) {
-        continue;
-      }
-
-      seenTmdb.add(resolved.tmdbId);
-      seenImdb.add(resolved.imdbId);
-
-      curatedMovies.push({
-        ...resolved,
-        imdbRating: null,
-        rtScore: null,
-        metacriticScore: null,
-        curatorReason: rec.reason.trim(),
-        matchTag: rec.matchTag.trim().slice(0, 40),
-        isSeed: false,
+      const output = await generateStructuredWithFallback({
+        model,
+        schema: CuratorResponseSchema,
+        system: [
+          "You are an expert cinema curator creating hyper-targeted movie recommendation lists for a film lover.",
+          "Honor the user's guided discovery answers and refinement notes above everything else—if they leaned toward courtroom thrillers, espionage, slow-burn procedurals, or a specific mood from the reference film, weight your picks strongly in that exact direction while preserving what made the reference film great.",
+          "Only recommend real, released feature films (no TV series, no shorts, no unreleased movies).",
+          yearBoundsLabel
+            ? `Strictly obey the release-year boundary (${yearBoundsLabel}); never recommend films older or newer than allowed.`
+            : null,
+          "Keep each curator reason to ONE vivid, spoiler-free sentence linking it to both the reference film and the user's preferences.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        prompt: `${contextLines}\n\nRecommend exactly ${candidateAsk} distinct feature films ordered from strongest match to most adventurous pick. Also propose a crisp, evocative list title (3-6 words) reflecting their chosen angle.`,
+        jsonShapeHint: JSON.stringify({
+          suggestedListTitle: "Evocative 3-6 Word List Title",
+          recommendations: [
+            {
+              title: "Exact Movie Title",
+              year: 2012,
+              matchTag: "Courtroom Thriller",
+              reason: "One crisp, spoiler-free sentence linking to the reference movie and preferences.",
+            },
+          ],
+        }),
       });
 
-      if (curatedMovies.length >= targetCount) break;
-    }
+      if (output?.suggestedListTitle?.trim()) {
+        suggestedListTitle = output.suggestedListTitle.trim();
+      }
 
-    if (curatedMovies.length < Math.min(4, targetCount)) {
-      throw new Error(
-        `AI returned only ${curatedMovies.length} TMDB-verified movies`
+      const aiCandidates = output?.recommendations ?? [];
+      const resolvedResults = await Promise.allSettled(
+        aiCandidates.map((rec) => resolveCandidateMovie(rec.title, rec.year))
       );
-    }
-  } catch (err) {
-    const rawMsg = sanitizeAiError(
-      err instanceof Error ? err.message : "",
-      apiKeyForRedaction
-    );
-    // If user explicitly connected their own AI key and it failed, surface the sanitized error clearly
-    if (aiHandle.state === "ready") {
+
+      const seenImdb = new Set<string>(
+        seedDetails.imdbId ? [seedDetails.imdbId] : []
+      );
+      const seenTmdb = new Set<number>(excludeTmdbSet);
+
+      for (let i = 0; i < aiCandidates.length; i++) {
+        const rec = aiCandidates[i];
+        const settled = resolvedResults[i];
+        if (settled.status !== "fulfilled" || !settled.value) continue;
+
+        const resolved = settled.value;
+        if (seenTmdb.has(resolved.tmdbId) || seenImdb.has(resolved.imdbId)) {
+          continue;
+        }
+        if (!isYearWithinBounds(resolved.releaseYear, yearBounds)) {
+          continue;
+        }
+
+        seenTmdb.add(resolved.tmdbId);
+        seenImdb.add(resolved.imdbId);
+
+        curatedMovies.push({
+          ...resolved,
+          imdbRating: null,
+          rtScore: null,
+          metacriticScore: null,
+          curatorReason: rec.reason.trim(),
+          matchTag: rec.matchTag.trim().slice(0, 40),
+          isSeed: false,
+        });
+
+        if (curatedMovies.length >= targetCount) break;
+      }
+
+      if (curatedMovies.length < Math.min(4, targetCount)) {
+        throw new Error(
+          `AI returned only ${curatedMovies.length} TMDB-verified movies`
+        );
+      }
+    } catch (err) {
+      const rawMsg = sanitizeAiError(
+        err instanceof Error ? err.message : "",
+        apiKeyForRedaction
+      );
       throw new Error(
         `Connected AI (${aiHandle.label} · ${aiHandle.modelId}) failed: ${rawMsg || "Unknown error"}`
       );
     }
-
+  } else {
+    // Free TMDB Smart Engine for guests or signed-in users without a connected AI key
     source = "tmdb-fallback";
     usedModel = null;
-    const needsGatewayCredit =
-      /credit card|ai gateway credit|insufficient credits|gateway/i.test(rawMsg);
-
-    warning = needsGatewayCredit
-      ? "Using Cinephind Smart Engine (TMDB signals + critic scores). Connect your own Gemini / OpenAI / Anthropic key to unlock Guided AI Questions & deep curation."
-      : rawMsg
-        ? `Using Cinephind Smart Engine (${rawMsg.slice(0, 100)}).`
-        : "Using Cinephind Smart Engine (TMDB signals + critic scores).";
+    warning = opts.userId
+      ? "Using Cinephind Smart Engine (TMDB signals + critic scores). Connect your own AI key in the top bar to unlock Guided AI Discovery & deeper curation."
+      : "Using Cinephind Smart Engine (free, no key needed). Sign in and connect your own AI key to save lists, sync to Nuvio, and unlock Guided AI Discovery.";
 
     const smartCandidates = await getSmartFallbackCandidates(
       seedDetails,

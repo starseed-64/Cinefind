@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAppSettings, listMovieLists } from "@/lib/supabase";
+import {
+  listActiveListsForAddon,
+  resolveAddonContextByToken,
+} from "@/lib/supabase";
 import type { StremioCatalog, StremioManifest } from "@/lib/types";
 
 const CORS_HEADERS: HeadersInit = {
@@ -20,15 +23,15 @@ export async function GET(
   const { token } = await context.params;
 
   try {
-    const settings = await getAppSettings();
-    if (token !== settings.addonToken) {
+    const addon = await resolveAddonContextByToken(token);
+    if (!addon) {
       return NextResponse.json(
         { error: "Invalid addon token" },
         { status: 404, headers: CORS_HEADERS }
       );
     }
 
-    const activeLists = await listMovieLists({ activeOnly: true });
+    const activeLists = await listActiveListsForAddon(addon.userId);
     const catalogs: StremioCatalog[] = [
       {
         type: "movie",
@@ -52,9 +55,9 @@ export async function GET(
     const origin = host ? `${proto}://${host}` : req.nextUrl.origin;
 
     const manifest: StremioManifest = {
-      id: `com.cinephind.${settings.addonToken.slice(0, 10)}`,
-      version: `1.0.${settings.manifestVersion}`,
-      name: settings.addonName || "Cinephind Lists",
+      id: `com.cinephind.${addon.addonToken.slice(0, 10)}`,
+      version: `1.0.${addon.manifestVersion}`,
+      name: addon.addonName || "Cinephind Lists",
       description:
         "AI-curated movie lists from Cinephind, synced live to Nuvio Player.",
       logo: `${origin}/cinephind-logo.png`,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { curateSimilarMovies } from "@/lib/ai-curator";
 import { sanitizeAiError } from "@/lib/ai-vault";
+import { getCurrentUser } from "@/lib/supabase-auth";
 
 export const maxDuration = 60;
 
@@ -46,7 +47,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = await curateSimilarMovies(parsed.data);
+    const user = await getCurrentUser();
+    const result = await curateSimilarMovies({
+      userId: user?.id ?? null,
+      ...parsed.data,
+    });
     return NextResponse.json(result);
   } catch (err) {
     const msg = sanitizeAiError(

@@ -5,6 +5,7 @@ import {
   getMovieListById,
   updateMovieList,
 } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/supabase-auth";
 
 const MovieItemSchema = z.object({
   tmdbId: z.number().int().positive(),
@@ -36,9 +37,13 @@ export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const { id } = await context.params;
   try {
-    const list = await getMovieListById(id);
+    const list = await getMovieListById(user.id, id);
     if (!list) {
       return NextResponse.json({ error: "List not found" }, { status: 404 });
     }
@@ -56,6 +61,10 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const { id } = await context.params;
   try {
     const body = await req.json();
@@ -67,7 +76,7 @@ export async function PATCH(
       );
     }
 
-    const updated = await updateMovieList(id, parsed.data);
+    const updated = await updateMovieList(user.id, id, parsed.data);
     if (!updated) {
       return NextResponse.json({ error: "List not found" }, { status: 404 });
     }
@@ -85,9 +94,13 @@ export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const { id } = await context.params;
   try {
-    const deleted = await deleteMovieList(id);
+    const deleted = await deleteMovieList(user.id, id);
     if (!deleted) {
       return NextResponse.json({ error: "List not found" }, { status: 404 });
     }

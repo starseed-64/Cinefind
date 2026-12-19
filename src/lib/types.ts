@@ -81,11 +81,21 @@ export interface MovieListDetail {
   items: MovieListItemRecord[];
 }
 
+export interface AuthUserSummary {
+  id: string;
+  email: string | null;
+}
+
 export interface AppSettings {
   addonToken: string;
   addonName: string;
   useRpdbPosters: boolean;
   manifestVersion: number;
+  hasMdblistKey?: boolean;
+  mdblistKeyHint?: string | null;
+  hasRpdbKey?: boolean;
+  rpdbKeyHint?: string | null;
+  isOwner?: boolean;
   updatedAt: string;
 }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { isCurrentSessionAuthenticated } from "@/lib/app-auth";
+import { getCurrentUser } from "@/lib/supabase-auth";
 import {
   activateAiConnection,
   deleteAiVaultConfig,
@@ -29,11 +29,12 @@ const DeleteConfigSchema = z.object({
 });
 
 export async function GET() {
-  if (!(await isCurrentSessionAuthenticated())) {
+  const user = await getCurrentUser();
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const status = await getPublicAiStatus();
+    const status = await getPublicAiStatus(user.id);
     return NextResponse.json(
       { status },
       { headers: { "Cache-Control": "no-store" } }
@@ -48,7 +49,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await isCurrentSessionAuthenticated())) {
+  const user = await getCurrentUser();
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   let rawKey: string | undefined;
@@ -63,7 +65,7 @@ export async function POST(req: NextRequest) {
     }
 
     rawKey = parsed.data.apiKey;
-    const { status } = await saveAiVaultConfig(parsed.data);
+    const { status } = await saveAiVaultConfig(user.id, parsed.data);
     return NextResponse.json({ status });
   } catch (err) {
     const msg = sanitizeAiError(
@@ -75,7 +77,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  if (!(await isCurrentSessionAuthenticated())) {
+  const user = await getCurrentUser();
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
@@ -88,7 +91,7 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    const { status } = await activateAiConnection(parsed.data);
+    const { status } = await activateAiConnection(user.id, parsed.data);
     return NextResponse.json({ status });
   } catch (err) {
     const msg = sanitizeAiError(
@@ -99,7 +102,8 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!(await isCurrentSessionAuthenticated())) {
+  const user = await getCurrentUser();
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
@@ -109,10 +113,10 @@ export async function DELETE(req: NextRequest) {
       const parsed = DeleteConfigSchema.safeParse(body);
       if (parsed.success) opts = parsed.data;
     } catch {
-      // empty body removes all saved connections
+      // empty body removes all saved connections for this user
     }
 
-    const result = await deleteAiVaultConfig(opts);
+    const result = await deleteAiVaultConfig(user.id, opts);
     return NextResponse.json({ status: result.status });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to remove AI key";

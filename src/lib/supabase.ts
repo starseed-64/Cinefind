@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { decryptSecret, encryptSecret, makeSecretHint } from "./crypto-utils";
 import type {
   AppSettings,
   CuratedMovie,
@@ -37,7 +39,7 @@ export function getSupabaseServerClient(): SupabaseClient {
   return cachedClient;
 }
 
-interface RawSettingsRow {
+interface RawLegacySettingsRow {
   id: number;
   addon_token: string;
   addon_name: string;
@@ -46,8 +48,24 @@ interface RawSettingsRow {
   updated_at: string;
 }
 
+interface RawUserSettingsRow {
+  user_id: string;
+  addon_token: string;
+  addon_name: string;
+  use_rpdb_posters: boolean;
+  manifest_version: number;
+  encrypted_mdblist_key: string | null;
+  mdblist_key_hint: string | null;
+  encrypted_rpdb_key: string | null;
+  rpdb_key_hint: string | null;
+  is_owner: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 interface RawListRow {
   id: string;
+  user_id: string | null;
   slug: string;
   title: string;
   description: string;
@@ -87,12 +105,23 @@ interface RawItemRow {
   created_at: string;
 }
 
-function mapSettings(row: RawSettingsRow): AppSettings {
+function mapUserSettings(row: RawUserSettingsRow): AppSettings {
+  const ownerFallbackMdblist =
+    row.is_owner && Boolean(process.env.MDBLIST_API_KEY?.trim());
+  const ownerFallbackRpdb =
+    row.is_owner && Boolean(process.env.RPDB_API_KEY?.trim());
+
   return {
     addonToken: row.addon_token,
     addonName: row.addon_name,
     useRpdbPosters: row.use_rpdb_posters,
     manifestVersion: row.manifest_version,
+    hasMdblistKey: Boolean(row.encrypted_mdblist_key) || ownerFallbackMdblist,
+    mdblistKeyHint:
+      row.mdblist_key_hint ?? (ownerFallbackMdblist ? "server key" : null),
+    hasRpdbKey: Boolean(row.encrypted_rpdb_key) || ownerFallbackRpdb,
+    rpdbKeyHint: row.rpdb_key_hint ?? (ownerFallbackRpdb ? "server key" : null),
+    isOwner: row.is_owner,
     updatedAt: row.updated_at,
   };
 }
@@ -134,42 +163,170 @@ function slugify(title: string): string {
   return base || "curated-list";
 }
 
-export async function getAppSettings(): Promise<AppSettings> {
-  const sb = getSupabaseServerClient();
-  const { data, error } = await sb
-    .from("app_settings")
-    .select("*")
-    .eq("id", 1)
-    .single();
+function isOwnerEmail(email: string | null | undefined): boolean {
+  const configured = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  if (!configured || !email) return false;
+  return email.trim().toLowerCase() === configured;
+}
 
-  if (error || !data) {
-    throw new Error(`Failed to fetch app settings: ${error?.message ?? "not found"}`);
+export async function ensureUserSettings(
+  userId: string,
+  email?: string | null
+): Promise<AppSettings> {
+  const sb = getSupabaseServerClient();
+
+  const { data: existing, error: fetchErr } = await sb
+    .from("user_settings")
+    .select("*")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (fetchErr) {
+    throw new Error(`Failed to fetch user settings: ${fetchErr.message}`);
+  }
+  if (existing) {
+    return mapUserSettings(existing as RawUserSettingsRow);
   }
 
-  return mapSettings(data as RawSettingsRow);
+  let shouldBeOwner = false;
+  let addonToken = crypto.randomBytes(16).toString("hex");
+  let addonName = "Cinephind Lists";
+  let useRpdbPosters = false;
+  let manifestVersion = 1;
+
+  if (isOwnerEmail(email)) {
+    const { data: existingOwner } = await sb
+      .from("user_settings")
+      .select("user_id")
+      .eq("is_owner", true)
+      .limit(1)
+      .maybeSingle();
+
+    if (!existingOwner) {
+      shouldBeOwner = true;
+      const { data: legacy } = await sb
+        .from("app_settings")
+        .select("*")
+        .eq("id", 1)
+        .maybeSingle();
+
+      if (legacy) {
+        const legacyRow = legacy as RawLegacySettingsRow;
+        addonToken = legacyRow.addon_token;
+        addonName = legacyRow.addon_name || "Cinephind Lists";
+        useRpdbPosters = Boolean(legacyRow.use_rpdb_posters);
+        manifestVersion = legacyRow.manifest_version || 1;
+      }
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: created, error: insertErr } = await sb
+    .from("user_settings")
+    .insert({
+      user_id: userId,
+      addon_token: addonToken,
+      addon_name: addonName,
+      use_rpdb_posters: useRpdbPosters,
+      manifest_version: manifestVersion,
+      is_owner: shouldBeOwner,
+      created_at: nowIso,
+      updated_at: nowIso,
+    })
+    .select("*")
+    .single();
+
+  if (insertErr || !created) {
+    // Handle concurrent insert race gracefully
+    const { data: retry } = await sb
+      .from("user_settings")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (retry) {
+      return mapUserSettings(retry as RawUserSettingsRow);
+    }
+    throw new Error(
+      `Failed to initialize user settings: ${insertErr?.message ?? "unknown"}`
+    );
+  }
+
+  if (shouldBeOwner) {
+    // Seamlessly adopt pre-multi-user lists and AI connections for the owner
+    await Promise.all([
+      sb.from("movie_lists").update({ user_id: userId }).is("user_id", null),
+      sb.from("ai_connections").update({ user_id: userId }).is("user_id", null),
+    ]);
+  }
+
+  return mapUserSettings(created as RawUserSettingsRow);
 }
 
-export async function bumpManifestVersion(): Promise<void> {
+async function getRawUserSettings(
+  userId: string
+): Promise<RawUserSettingsRow | null> {
   const sb = getSupabaseServerClient();
-  const current = await getAppSettings();
+  const { data, error } = await sb
+    .from("user_settings")
+    .select("*")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) {
+    throw new Error(`Failed to read user settings: ${error.message}`);
+  }
+  return (data as RawUserSettingsRow | null) ?? null;
+}
+
+export async function getUserSettings(
+  userId: string,
+  email?: string | null
+): Promise<AppSettings> {
+  return ensureUserSettings(userId, email);
+}
+
+export async function getUserMdblistApiKey(userId: string): Promise<string | null> {
+  const row = await getRawUserSettings(userId);
+  if (!row) return null;
+  if (row.encrypted_mdblist_key) {
+    return decryptSecret(row.encrypted_mdblist_key);
+  }
+  if (row.is_owner && process.env.MDBLIST_API_KEY?.trim()) {
+    return process.env.MDBLIST_API_KEY.trim();
+  }
+  return null;
+}
+
+export async function bumpManifestVersionForUser(userId: string): Promise<void> {
+  const sb = getSupabaseServerClient();
+  const row = await getRawUserSettings(userId);
+  if (!row) return;
   await sb
-    .from("app_settings")
+    .from("user_settings")
     .update({
-      manifest_version: current.manifestVersion + 1,
+      manifest_version: (row.manifest_version || 1) + 1,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", 1);
+    .eq("user_id", userId);
 }
 
-export async function updateAppSettings(patch: {
-  addonName?: string;
-  useRpdbPosters?: boolean;
-}): Promise<AppSettings> {
-  const sb = getSupabaseServerClient();
-  const current = await getAppSettings();
+export async function updateUserSettings(
+  userId: string,
+  patch: {
+    addonName?: string;
+    useRpdbPosters?: boolean;
+    mdblistApiKey?: string | null;
+    rpdbApiKey?: string | null;
+  },
+  email?: string | null
+): Promise<AppSettings> {
+  await ensureUserSettings(userId, email);
+  const current = await getRawUserSettings(userId);
+  if (!current) {
+    throw new Error("Failed to load user settings");
+  }
 
   const updatePayload: Record<string, unknown> = {
-    manifest_version: current.manifestVersion + 1,
+    manifest_version: (current.manifest_version || 1) + 1,
     updated_at: new Date().toISOString(),
   };
 
@@ -179,11 +336,28 @@ export async function updateAppSettings(patch: {
   if (typeof patch.useRpdbPosters === "boolean") {
     updatePayload.use_rpdb_posters = patch.useRpdbPosters;
   }
+  if (patch.mdblistApiKey === null) {
+    updatePayload.encrypted_mdblist_key = null;
+    updatePayload.mdblist_key_hint = null;
+  } else if (typeof patch.mdblistApiKey === "string" && patch.mdblistApiKey.trim()) {
+    const clean = patch.mdblistApiKey.trim();
+    updatePayload.encrypted_mdblist_key = encryptSecret(clean);
+    updatePayload.mdblist_key_hint = makeSecretHint(clean);
+  }
+  if (patch.rpdbApiKey === null) {
+    updatePayload.encrypted_rpdb_key = null;
+    updatePayload.rpdb_key_hint = null;
+  } else if (typeof patch.rpdbApiKey === "string" && patch.rpdbApiKey.trim()) {
+    const clean = patch.rpdbApiKey.trim();
+    updatePayload.encrypted_rpdb_key = encryptSecret(clean);
+    updatePayload.rpdb_key_hint = makeSecretHint(clean);
+  }
 
+  const sb = getSupabaseServerClient();
   const { data, error } = await sb
-    .from("app_settings")
+    .from("user_settings")
     .update(updatePayload)
-    .eq("id", 1)
+    .eq("user_id", userId)
     .select("*")
     .single();
 
@@ -191,30 +365,80 @@ export async function updateAppSettings(patch: {
     throw new Error(`Failed to update settings: ${error?.message ?? "unknown"}`);
   }
 
-  return mapSettings(data as RawSettingsRow);
+  return mapUserSettings(data as RawUserSettingsRow);
 }
 
-export async function listMovieLists(options?: {
-  activeOnly?: boolean;
-}): Promise<MovieListSummary[]> {
+export interface AddonContext {
+  userId: string | null;
+  addonToken: string;
+  addonName: string;
+  useRpdbPosters: boolean;
+  manifestVersion: number;
+  rpdbApiKey: string | null;
+}
+
+export async function resolveAddonContextByToken(
+  token: string
+): Promise<AddonContext | null> {
   const sb = getSupabaseServerClient();
-  let query = sb
-    .from("movie_lists")
+
+  const { data: userRow } = await sb
+    .from("user_settings")
     .select("*")
-    .order("created_at", { ascending: false });
+    .eq("addon_token", token)
+    .maybeSingle();
 
-  if (options?.activeOnly) {
-    query = query.eq("is_active", true);
+  if (userRow) {
+    const row = userRow as RawUserSettingsRow;
+    let rpdbApiKey: string | null = null;
+    if (row.encrypted_rpdb_key) {
+      rpdbApiKey = decryptSecret(row.encrypted_rpdb_key);
+    } else if (row.is_owner && process.env.RPDB_API_KEY?.trim()) {
+      rpdbApiKey = process.env.RPDB_API_KEY.trim();
+    }
+    return {
+      userId: row.user_id,
+      addonToken: row.addon_token,
+      addonName: row.addon_name || "Cinephind Lists",
+      useRpdbPosters: Boolean(row.use_rpdb_posters),
+      manifestVersion: row.manifest_version || 1,
+      rpdbApiKey,
+    };
   }
 
-  const { data: lists, error } = await query;
-  if (error) {
-    throw new Error(`Failed to list movie lists: ${error.message}`);
+  // Fallback for legacy owner addon token before owner signs up for the first time
+  const { data: legacy } = await sb
+    .from("app_settings")
+    .select("*")
+    .eq("id", 1)
+    .maybeSingle();
+
+  if (legacy && (legacy as RawLegacySettingsRow).addon_token === token) {
+    const { data: existingOwner } = await sb
+      .from("user_settings")
+      .select("user_id")
+      .eq("is_owner", true)
+      .limit(1)
+      .maybeSingle();
+    if (!existingOwner) {
+      const legacyRow = legacy as RawLegacySettingsRow;
+      return {
+        userId: null,
+        addonToken: legacyRow.addon_token,
+        addonName: legacyRow.addon_name || "Cinephind Lists",
+        useRpdbPosters: Boolean(legacyRow.use_rpdb_posters),
+        manifestVersion: legacyRow.manifest_version || 1,
+        rpdbApiKey: process.env.RPDB_API_KEY?.trim() || null,
+      };
+    }
   }
 
-  const rows = (lists ?? []) as RawListRow[];
+  return null;
+}
+
+async function hydrateSummaries(rows: RawListRow[]): Promise<MovieListSummary[]> {
   if (rows.length === 0) return [];
-
+  const sb = getSupabaseServerClient();
   const listIds = rows.map((l) => l.id);
   const { data: itemsData, error: itemsError } = await sb
     .from("movie_list_items")
@@ -260,6 +484,47 @@ export async function listMovieLists(options?: {
   }));
 }
 
+export async function listMovieLists(
+  userId: string,
+  options?: { activeOnly?: boolean }
+): Promise<MovieListSummary[]> {
+  const sb = getSupabaseServerClient();
+  let query = sb
+    .from("movie_lists")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false });
+
+  if (options?.activeOnly) {
+    query = query.eq("is_active", true);
+  }
+
+  const { data: lists, error } = await query;
+  if (error) {
+    throw new Error(`Failed to list movie lists: ${error.message}`);
+  }
+  return hydrateSummaries((lists ?? []) as RawListRow[]);
+}
+
+export async function listActiveListsForAddon(
+  userId: string | null
+): Promise<MovieListSummary[]> {
+  const sb = getSupabaseServerClient();
+  let query = sb
+    .from("movie_lists")
+    .select("*")
+    .eq("is_active", true)
+    .order("created_at", { ascending: false });
+
+  query = userId === null ? query.is("user_id", null) : query.eq("user_id", userId);
+
+  const { data: lists, error } = await query;
+  if (error) {
+    throw new Error(`Failed to list addon catalogs: ${error.message}`);
+  }
+  return hydrateSummaries((lists ?? []) as RawListRow[]);
+}
+
 async function hydrateListDetail(row: RawListRow): Promise<MovieListDetail> {
   const sb = getSupabaseServerClient();
   const { data: itemsData, error } = await sb
@@ -293,6 +558,7 @@ async function hydrateListDetail(row: RawListRow): Promise<MovieListDetail> {
 }
 
 export async function getMovieListById(
+  userId: string,
   id: string
 ): Promise<MovieListDetail | null> {
   const sb = getSupabaseServerClient();
@@ -300,47 +566,59 @@ export async function getMovieListById(
     .from("movie_lists")
     .select("*")
     .eq("id", id)
+    .eq("user_id", userId)
     .maybeSingle();
 
   if (error || !data) return null;
   return hydrateListDetail(data as RawListRow);
 }
 
-export async function getMovieListBySlug(
+export async function getMovieListBySlugForAddon(
+  userId: string | null,
   slug: string
 ): Promise<MovieListDetail | null> {
   const sb = getSupabaseServerClient();
-  const { data, error } = await sb
+  let query = sb
     .from("movie_lists")
     .select("*")
     .eq("slug", slug)
-    .eq("is_active", true)
-    .maybeSingle();
+    .eq("is_active", true);
 
+  query = userId === null ? query.is("user_id", null) : query.eq("user_id", userId);
+
+  const { data, error } = await query.maybeSingle();
   if (error || !data) return null;
   return hydrateListDetail(data as RawListRow);
 }
 
-export async function getLatestActiveList(): Promise<MovieListDetail | null> {
+export async function getLatestActiveListForAddon(
+  userId: string | null
+): Promise<MovieListDetail | null> {
   const sb = getSupabaseServerClient();
-  const { data, error } = await sb
+  let query = sb
     .from("movie_lists")
     .select("*")
     .eq("is_active", true)
     .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(1);
 
+  query = userId === null ? query.is("user_id", null) : query.eq("user_id", userId);
+
+  const { data, error } = await query.maybeSingle();
   if (error || !data) return null;
   return hydrateListDetail(data as RawListRow);
 }
 
-async function generateUniqueSlug(title: string): Promise<string> {
+async function generateUniqueSlug(
+  userId: string,
+  title: string
+): Promise<string> {
   const sb = getSupabaseServerClient();
   const base = slugify(title);
   const { data } = await sb
     .from("movie_lists")
     .select("slug")
+    .eq("user_id", userId)
     .like("slug", `${base}%`);
 
   const existing = new Set((data ?? []).map((r) => r.slug as string));
@@ -384,22 +662,26 @@ function toInsertItemRows(listId: string, items: CuratedMovie[]) {
   return rows;
 }
 
-export async function createMovieList(payload: {
-  title: string;
-  description?: string;
-  seedTmdbId?: number | null;
-  seedTitle?: string | null;
-  seedYear?: string | null;
-  seedPosterUrl?: string | null;
-  vibePrompt?: string | null;
-  items: CuratedMovie[];
-}): Promise<MovieListDetail> {
+export async function createMovieList(
+  userId: string,
+  payload: {
+    title: string;
+    description?: string;
+    seedTmdbId?: number | null;
+    seedTitle?: string | null;
+    seedYear?: string | null;
+    seedPosterUrl?: string | null;
+    vibePrompt?: string | null;
+    items: CuratedMovie[];
+  }
+): Promise<MovieListDetail> {
   const sb = getSupabaseServerClient();
-  const slug = await generateUniqueSlug(payload.title);
+  const slug = await generateUniqueSlug(userId, payload.title);
 
   const { data: created, error } = await sb
     .from("movie_lists")
     .insert({
+      user_id: userId,
       slug,
       title: payload.title.trim().slice(0, 120),
       description: (payload.description ?? "").trim().slice(0, 500),
@@ -426,16 +708,17 @@ export async function createMovieList(payload: {
       .insert(itemRows);
 
     if (itemsError) {
-      await sb.from("movie_lists").delete().eq("id", listRow.id);
+      await sb.from("movie_lists").delete().eq("id", listRow.id).eq("user_id", userId);
       throw new Error(`Failed to save list movies: ${itemsError.message}`);
     }
   }
 
-  await bumpManifestVersion();
+  await bumpManifestVersionForUser(userId);
   return hydrateListDetail(listRow);
 }
 
 export async function updateMovieList(
+  userId: string,
   id: string,
   patch: {
     title?: string;
@@ -463,6 +746,7 @@ export async function updateMovieList(
     .from("movie_lists")
     .update(updatePayload)
     .eq("id", id)
+    .eq("user_id", userId)
     .select("*")
     .maybeSingle();
 
@@ -491,26 +775,31 @@ export async function updateMovieList(
     }
   }
 
-  await bumpManifestVersion();
+  await bumpManifestVersionForUser(userId);
   return hydrateListDetail(data as RawListRow);
 }
 
-export async function deleteMovieList(id: string): Promise<boolean> {
+export async function deleteMovieList(
+  userId: string,
+  id: string
+): Promise<boolean> {
   const sb = getSupabaseServerClient();
   const { error, count } = await sb
     .from("movie_lists")
     .delete({ count: "exact" })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("user_id", userId);
 
   if (error) {
     throw new Error(`Failed to delete list: ${error.message}`);
   }
 
-  await bumpManifestVersion();
+  await bumpManifestVersionForUser(userId);
   return (count ?? 0) > 0;
 }
 
 export async function markListSyncedToMdblist(
+  userId: string,
   id: string,
   mdblistListId: number | null,
   mdblistListName: string
@@ -524,5 +813,6 @@ export async function markListSyncedToMdblist(
       mdblist_synced_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("user_id", userId);
 }

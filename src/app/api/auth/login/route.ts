@@ -1,53 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  attachAppSessionCookie,
-  createAppSessionToken,
-  isAppAuthConfigured,
-  verifyAppPassword,
-} from "@/lib/app-auth";
+import { ensureUserSettings } from "@/lib/supabase";
+import { createSupabaseAuthServerClient } from "@/lib/supabase-auth";
 
 const LoginSchema = z.object({
+  email: z.string().email().max(254),
   password: z.string().min(1).max(200),
 });
 
 export async function POST(req: NextRequest) {
-  if (!isAppAuthConfigured()) {
-    return NextResponse.json(
-      {
-        error:
-          "APP_PASSWORD is not configured on the server. Add APP_PASSWORD in Vercel project settings and redeploy.",
-      },
-      { status: 503 }
-    );
-  }
-
   try {
     const body = await req.json();
     const parsed = LoginSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Please enter your password." },
+        { error: "Please enter a valid email and password." },
         { status: 400 }
       );
     }
 
-    const ok = await verifyAppPassword(parsed.data.password);
-    if (!ok) {
+    const supabase = await createSupabaseAuthServerClient();
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: parsed.data.email.trim().toLowerCase(),
+      password: parsed.data.password,
+    });
+
+    if (error || !data.user) {
       return NextResponse.json(
-        { error: "Incorrect password." },
+        { error: error?.message || "Invalid email or password." },
         { status: 401 }
       );
     }
 
-    const token = await createAppSessionToken();
-    const res = NextResponse.json({ ok: true });
-    attachAppSessionCookie(res, token);
-    return res;
+    await ensureUserSettings(data.user.id, data.user.email ?? null);
+
+    return NextResponse.json({
+      ok: true,
+      user: { id: data.user.id, email: data.user.email ?? null },
+    });
   } catch (err) {
     console.error("Login error:", err);
     return NextResponse.json(
-      { error: "Failed to verify password." },
+      { error: "Failed to sign in." },
       { status: 500 }
     );
   }

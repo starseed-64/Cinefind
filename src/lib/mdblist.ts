@@ -22,14 +22,6 @@ export interface MdblistModifyResult {
   notFound: { movies: number; shows: number };
 }
 
-function getApiKey(): string {
-  const key = process.env.MDBLIST_API_KEY;
-  if (!key) {
-    throw new Error("Missing MDBLIST_API_KEY environment variable");
-  }
-  return key;
-}
-
 function mapList(raw: MdblistRawList): MdblistUserList {
   return {
     id: raw.id,
@@ -46,14 +38,18 @@ function mapList(raw: MdblistRawList): MdblistUserList {
   };
 }
 
-export async function getMdblistUserLists(): Promise<{
+export async function getMdblistUserLists(apiKey: string): Promise<{
   lists: MdblistUserList[];
   staticLists: MdblistUserList[];
   dynamicLists: MdblistUserList[];
 }> {
-  const apiKey = getApiKey();
+  if (!apiKey?.trim()) {
+    throw new Error(
+      "Add your MDBList API key in Nuvio & Stremio Setup to sync lists."
+    );
+  }
   const res = await fetch(
-    `${MDBLIST_BASE}/lists/user?apikey=${encodeURIComponent(apiKey)}`,
+    `${MDBLIST_BASE}/lists/user?apikey=${encodeURIComponent(apiKey.trim())}`,
     {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(8000),
@@ -77,10 +73,15 @@ export async function getMdblistUserLists(): Promise<{
 }
 
 async function modifyListEndpoint(
+  apiKey: string,
   path: string,
   movies: Array<{ imdbId: string; tmdbId?: number }>
 ): Promise<MdblistModifyResult> {
-  const apiKey = getApiKey();
+  if (!apiKey?.trim()) {
+    throw new Error(
+      "Add your MDBList API key in Nuvio & Stremio Setup to sync lists."
+    );
+  }
   const payload = {
     movies: movies
       .filter((m) => m.imdbId && m.imdbId.startsWith("tt"))
@@ -96,7 +97,7 @@ async function modifyListEndpoint(
   }
 
   const res = await fetch(
-    `${MDBLIST_BASE}${path}?apikey=${encodeURIComponent(apiKey)}`,
+    `${MDBLIST_BASE}${path}?apikey=${encodeURIComponent(apiKey.trim())}`,
     {
       method: "POST",
       headers: {
@@ -138,14 +139,16 @@ async function modifyListEndpoint(
 }
 
 export async function pushToMdblistStaticList(
+  apiKey: string,
   listId: number,
   movies: Array<{ imdbId: string; tmdbId?: number }>
 ): Promise<MdblistModifyResult> {
-  return modifyListEndpoint(`/lists/${listId}/items/add`, movies);
+  return modifyListEndpoint(apiKey, `/lists/${listId}/items/add`, movies);
 }
 
 export async function pushToMdblistWatchlist(
+  apiKey: string,
   movies: Array<{ imdbId: string; tmdbId?: number }>
 ): Promise<MdblistModifyResult> {
-  return modifyListEndpoint("/watchlist/items/add", movies);
+  return modifyListEndpoint(apiKey, "/watchlist/items/add", movies);
 }

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  getAppSettings,
-  getLatestActiveList,
-  getMovieListBySlug,
+  getLatestActiveListForAddon,
+  getMovieListBySlugForAddon,
+  resolveAddonContextByToken,
 } from "@/lib/supabase";
 import type { StremioMeta } from "@/lib/types";
 
@@ -44,8 +44,8 @@ export async function GET(
   const { token, type, slug } = await context.params;
 
   try {
-    const settings = await getAppSettings();
-    if (token !== settings.addonToken) {
+    const addon = await resolveAddonContextByToken(token);
+    if (!addon) {
       return NextResponse.json(
         { error: "Invalid addon token" },
         { status: 404, headers: CORS_HEADERS }
@@ -60,18 +60,18 @@ export async function GET(
     let list = null;
 
     if (catalogId === "latest") {
-      list = await getLatestActiveList();
+      list = await getLatestActiveListForAddon(addon.userId);
     } else if (catalogId.startsWith("list-")) {
       const listSlug = catalogId.slice("list-".length);
-      list = await getMovieListBySlug(listSlug);
+      list = await getMovieListBySlugForAddon(addon.userId, listSlug);
     }
 
     if (!list) {
       return NextResponse.json({ metas: [] }, { headers: CORS_HEADERS });
     }
 
-    const rpdbKey = process.env.RPDB_API_KEY;
-    const useRpdb = settings.useRpdbPosters && Boolean(rpdbKey);
+    const rpdbKey = addon.rpdbApiKey;
+    const useRpdb = addon.useRpdbPosters && Boolean(rpdbKey);
 
     const sliced = list.items.slice(skip, skip + 100);
     const metas: StremioMeta[] = sliced.map((item) => {

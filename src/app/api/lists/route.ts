@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createMovieList, listMovieLists } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/supabase-auth";
 
 const MovieItemSchema = z.object({
   tmdbId: z.number().int().positive(),
@@ -33,8 +34,12 @@ const CreateListSchema = z.object({
 });
 
 export async function GET() {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
-    const lists = await listMovieLists();
+    const lists = await listMovieLists(user.id);
     return NextResponse.json({ lists });
   } catch (err) {
     console.error("List movie lists error:", err);
@@ -46,6 +51,10 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const parsed = CreateListSchema.safeParse(body);
@@ -56,7 +65,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const list = await createMovieList(parsed.data);
+    const list = await createMovieList(user.id, parsed.data);
     return NextResponse.json({ list }, { status: 201 });
   } catch (err) {
     console.error("Create list error:", err);

@@ -1,10 +1,14 @@
-import { redirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { getPublicAiStatus } from "@/lib/ai-vault";
-import { isCurrentSessionAuthenticated } from "@/lib/app-auth";
-import { getAppSettings, listMovieLists } from "@/lib/supabase";
+import { getUserSettings, listMovieLists } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/supabase-auth";
 import { getBasicMovieWithImdbId } from "@/lib/tmdb";
-import type { TmdbSearchMovie } from "@/lib/types";
+import type {
+  AiVaultPublicStatus,
+  AppSettings,
+  MovieListSummary,
+  TmdbSearchMovie,
+} from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -17,27 +21,33 @@ const STARTER_TMDB_IDS = [
 ];
 
 export default async function HomePage() {
-  if (!(await isCurrentSessionAuthenticated())) {
-    redirect("/login");
-  }
+  const currentUser = await getCurrentUser();
 
-  let initialSettings = null;
-  let initialLists = null;
-  let initialAiStatus = null;
+  let initialSettings: AppSettings | null = null;
+  let initialLists: MovieListSummary[] = [];
+  let initialAiStatus: AiVaultPublicStatus | null = null;
   let starterMovies: TmdbSearchMovie[] = [];
 
   try {
-    const [settings, lists, aiStatus, starters] = await Promise.all([
-      getAppSettings(),
-      listMovieLists(),
-      getPublicAiStatus(),
+    const [starters, userData] = await Promise.all([
       Promise.allSettled(
         STARTER_TMDB_IDS.map((id) => getBasicMovieWithImdbId(id))
       ),
+      currentUser
+        ? Promise.all([
+            getUserSettings(currentUser.id, currentUser.email),
+            listMovieLists(currentUser.id),
+            getPublicAiStatus(currentUser.id),
+          ])
+        : Promise.resolve<[AppSettings | null, MovieListSummary[], AiVaultPublicStatus | null]>([
+            null,
+            [],
+            null,
+          ]),
     ]);
-    initialSettings = settings;
-    initialLists = lists;
-    initialAiStatus = aiStatus;
+
+    [initialSettings, initialLists, initialAiStatus] = userData;
+
     starterMovies = starters
       .filter(
         (
@@ -63,8 +73,9 @@ export default async function HomePage() {
 
   return (
     <AppShell
+      initialUser={currentUser}
       initialSettings={initialSettings}
-      initialLists={initialLists ?? []}
+      initialLists={initialLists}
       initialAiStatus={initialAiStatus}
       starterMovies={starterMovies}
     />

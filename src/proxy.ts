@@ -1,50 +1,52 @@
-import { NextRequest, NextResponse } from "next/server";
-import {
-  APP_SESSION_COOKIE_NAME,
-  verifyAppSessionToken,
-} from "@/lib/app-auth";
-
-const PUBLIC_PATHS = new Set([
-  "/api/auth/login",
-  "/api/auth/logout",
-  "/cinephind-logo.png",
-  "/icon.svg",
-]);
+import { createServerClient } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
 
 export async function proxy(request: NextRequest) {
-  const { pathname, search } = request.nextUrl;
+  const { pathname } = request.nextUrl;
 
-  if (pathname.startsWith("/addon/") || PUBLIC_PATHS.has(pathname)) {
+  if (pathname.startsWith("/addon/")) {
     return NextResponse.next();
   }
 
-  const token = request.cookies.get(APP_SESSION_COOKIE_NAME)?.value;
-  const authenticated = await verifyAppSessionToken(token);
+  let supabaseResponse = NextResponse.next({
+    request,
+  });
 
-  if (pathname === "/login") {
-    if (authenticated) {
-      return NextResponse.redirect(new URL("/", request.url));
-    }
-    return NextResponse.next();
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) {
+    return supabaseResponse;
   }
 
-  if (authenticated) {
-    return NextResponse.next();
-  }
+  const supabase = createServerClient(url, key, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet, headers) {
+        cookiesToSet.forEach(({ name, value }) =>
+          request.cookies.set(name, value)
+        );
+        supabaseResponse = NextResponse.next({
+          request,
+        });
+        cookiesToSet.forEach(({ name, value, options }) =>
+          supabaseResponse.cookies.set(name, value, options)
+        );
+        Object.entries(headers).forEach(([headerKey, headerValue]) =>
+          supabaseResponse.headers.set(headerKey, headerValue)
+        );
+      },
+    },
+  });
 
-  if (pathname.startsWith("/api/")) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  await supabase.auth.getClaims();
 
-  const loginUrl = new URL("/login", request.url);
-  if (pathname !== "/") {
-    loginUrl.searchParams.set("next", `${pathname}${search}`);
-  }
-  return NextResponse.redirect(loginUrl);
+  return supabaseResponse;
 }
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt).*)",
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

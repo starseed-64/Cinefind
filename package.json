@@ -12,6 +12,7 @@
     "@ai-sdk/anthropic": "^4.0.125",
     "@ai-sdk/google": "^4.0.146",
     "@ai-sdk/openai": "^4.0.141",
+    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
     "ai": "^7.1.15",
     "lucide-react": "^1.94.0",

@@ -41,6 +41,8 @@ export function NuvioSetupView({
   const [copied, setCopied] = useState(false);
   const [addonNameDraft, setAddonNameDraft] = useState<string | null>(null);
   const [useRpdbDraft, setUseRpdbDraft] = useState<boolean | null>(null);
+  const [mdblistKeyInput, setMdblistKeyInput] = useState("");
+  const [rpdbKeyInput, setRpdbKeyInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,25 +75,42 @@ export function NuvioSetupView({
     }
   }
 
-  async function handleSaveSettings() {
+  async function handleSaveSettings(extraPatch?: {
+    mdblistApiKey?: string | null;
+    rpdbApiKey?: string | null;
+  }) {
     setSaving(true);
     setError(null);
     setSaveSuccess(null);
     try {
+      const payload: Record<string, unknown> = {
+        addonName: addonName.trim() || "Cinephind Lists",
+        useRpdbPosters: useRpdb,
+      };
+      if (extraPatch && "mdblistApiKey" in extraPatch) {
+        payload.mdblistApiKey = extraPatch.mdblistApiKey;
+      } else if (mdblistKeyInput.trim()) {
+        payload.mdblistApiKey = mdblistKeyInput.trim();
+      }
+      if (extraPatch && "rpdbApiKey" in extraPatch) {
+        payload.rpdbApiKey = extraPatch.rpdbApiKey;
+      } else if (rpdbKeyInput.trim()) {
+        payload.rpdbApiKey = rpdbKeyInput.trim();
+      }
+
       const res = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          addonName: addonName.trim() || "Cinephind Lists",
-          useRpdbPosters: useRpdb,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not save settings");
       onSettingsUpdated(data.settings as AppSettings);
       setAddonNameDraft(null);
       setUseRpdbDraft(null);
-      setSaveSuccess("Addon settings updated. Manifest version bumped for Nuvio.");
+      setMdblistKeyInput("");
+      setRpdbKeyInput("");
+      setSaveSuccess("Settings updated. Manifest version bumped for Nuvio.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save settings");
     } finally {
@@ -239,7 +258,7 @@ export function NuvioSetupView({
             <button
               type="button"
               className="btn btn-primary"
-              onClick={handleSaveSettings}
+              onClick={() => handleSaveSettings()}
               disabled={saving || !settings}
             >
               {saving ? (
@@ -400,6 +419,113 @@ export function NuvioSetupView({
           >
             <KeyRound size={15} />
             {aiStatus?.configured ? "Manage AI APIs" : "Connect AI API"}
+          </button>
+        </div>
+      </div>
+
+      <div className="panel" style={{ marginTop: 20 }}>
+        <div>
+          <h2 className="panel-title">Personal Integrations (Optional)</h2>
+          <p className="panel-desc" style={{ marginTop: 3 }}>
+            Save your own MDBList and RPDB keys for this account. Keys are
+            AES-256 encrypted on the server and isolated to your account.
+          </p>
+        </div>
+
+        <div className="review-title-grid">
+          <div className="control-group">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <label htmlFor="personal-mdblist-key" className="control-label">
+                MDBList API Key
+              </label>
+              {settings?.hasMdblistKey ? (
+                <span style={{ fontSize: 11.5, color: "#8ee0aa" }}>
+                  Saved ({settings.mdblistKeyHint})
+                </span>
+              ) : null}
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                id="personal-mdblist-key"
+                type="password"
+                className="text-input"
+                value={mdblistKeyInput}
+                onChange={(e) => setMdblistKeyInput(e.target.value)}
+                placeholder={
+                  settings?.hasMdblistKey
+                    ? "Enter new key to replace"
+                    : "Paste your MDBList API key…"
+                }
+                autoComplete="off"
+              />
+              {settings?.hasMdblistKey && settings.mdblistKeyHint !== "server key" ? (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={saving}
+                  onClick={() => handleSaveSettings({ mdblistApiKey: null })}
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="control-group">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <label htmlFor="personal-rpdb-key" className="control-label">
+                RPDB API Key
+              </label>
+              {settings?.hasRpdbKey ? (
+                <span style={{ fontSize: 11.5, color: "#8ee0aa" }}>
+                  Saved ({settings.rpdbKeyHint})
+                </span>
+              ) : null}
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                id="personal-rpdb-key"
+                type="password"
+                className="text-input"
+                value={rpdbKeyInput}
+                onChange={(e) => setRpdbKeyInput(e.target.value)}
+                placeholder={
+                  settings?.hasRpdbKey
+                    ? "Enter new key to replace"
+                    : "Paste your RatingPosterDB key…"
+                }
+                autoComplete="off"
+              />
+              {settings?.hasRpdbKey && settings.rpdbKeyHint !== "server key" ? (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={saving}
+                  onClick={() => handleSaveSettings({ rpdbApiKey: null })}
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={saving || !settings || (!mdblistKeyInput.trim() && !rpdbKeyInput.trim())}
+            onClick={() => handleSaveSettings()}
+          >
+            {saving ? (
+              <>
+                <Loader2 size={14} className="spin" /> Saving…
+              </>
+            ) : (
+              <>
+                <Save size={14} /> Save Integration Keys
+              </>
+            )}
           </button>
         </div>
       </div>

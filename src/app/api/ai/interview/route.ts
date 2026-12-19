@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { generateDiscoveryInterview } from "@/lib/ai-curator";
 import { sanitizeAiError } from "@/lib/ai-vault";
+import { getCurrentUser } from "@/lib/supabase-auth";
 
 export const maxDuration = 60;
 
@@ -23,6 +24,16 @@ const InterviewRequestSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json(
+      {
+        code: "AUTH_REQUIRED",
+        error: "Sign in and connect your own AI API key to use Guided AI Discovery.",
+      },
+      { status: 401 }
+    );
+  }
   try {
     const body = await req.json();
     const parsed = InterviewRequestSchema.safeParse(body);
@@ -33,7 +44,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = await generateDiscoveryInterview(parsed.data);
+    const result = await generateDiscoveryInterview({
+      userId: user.id,
+      ...parsed.data,
+    });
     return NextResponse.json(result);
   } catch (err) {
     const msg = sanitizeAiError(
