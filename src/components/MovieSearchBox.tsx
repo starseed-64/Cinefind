@@ -14,7 +14,7 @@ interface MovieSearchBoxProps {
 }
 
 export function MovieSearchBox({
-  placeholder = "Start with a movie or documentary",
+  placeholder = "Start with a Movie or Documentary",
   compact = false,
   onSelect,
   onActiveChange,

@@ -1303,7 +1303,7 @@ export function AppShell({
                 placeholder={
                   selectedSeed
                     ? "Switch to a different movie, documentary, or docuseries..."
-                    : "Start with a movie or documentary"
+                    : "Start with a Movie or Documentary"
                 }
                 compact={Boolean(selectedSeed)}
                 onActiveChange={setLauncherSearchActive}
