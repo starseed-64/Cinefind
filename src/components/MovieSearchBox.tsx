@@ -8,6 +8,7 @@ interface MovieSearchBoxProps {
   placeholder?: string;
   compact?: boolean;
   onSelect: (movie: TmdbSearchMovie) => void;
+  onActiveChange?: (active: boolean) => void;
   id?: string;
   autoFocus?: boolean;
 }
@@ -16,6 +17,7 @@ export function MovieSearchBox({
   placeholder = "Start with a movie or documentary",
   compact = false,
   onSelect,
+  onActiveChange,
   id = "movie-search-input",
   autoFocus = false,
 }: MovieSearchBoxProps) {
@@ -23,18 +25,68 @@ export function MovieSearchBox({
   const [results, setResults] = useState<TmdbSearchMovie[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [dropdownMaxHeight, setDropdownMaxHeight] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const inputBoxRef = useRef<HTMLDivElement>(null);
+
+  const isActive = focused || (open && query.trim().length >= 2);
 
   useEffect(() => {
-    function handleOutside(e: MouseEvent) {
+    onActiveChange?.(isActive);
+  }, [isActive, onActiveChange]);
+
+  useEffect(() => {
+    return () => {
+      onActiveChange?.(false);
+    };
+  }, [onActiveChange]);
+
+  useEffect(() => {
+    function handleOutside(e: PointerEvent) {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
+        setFocused(false);
+        inputRef.current?.blur();
       }
     }
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    document.addEventListener("pointerdown", handleOutside);
+    return () => document.removeEventListener("pointerdown", handleOutside);
   }, []);
+
+  useEffect(() => {
+    if (!open || query.trim().length < 2) {
+      return;
+    }
+
+    function updateDropdownMaxHeight() {
+      const box = inputBoxRef.current;
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      const available = Math.floor(visibleBottom - rect.bottom - 16);
+      setDropdownMaxHeight(Math.max(140, Math.min(400, available)));
+    }
+
+    const rafId = requestAnimationFrame(updateDropdownMaxHeight);
+    const timerId = window.setTimeout(updateDropdownMaxHeight, 300);
+
+    const vv = window.visualViewport;
+    window.addEventListener("resize", updateDropdownMaxHeight);
+    vv?.addEventListener("resize", updateDropdownMaxHeight);
+    vv?.addEventListener("scroll", updateDropdownMaxHeight);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+      window.removeEventListener("resize", updateDropdownMaxHeight);
+      vv?.removeEventListener("resize", updateDropdownMaxHeight);
+      vv?.removeEventListener("scroll", updateDropdownMaxHeight);
+    };
+  }, [open, query, results.length]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -82,14 +134,19 @@ export function MovieSearchBox({
 
   function handleChoose(movie: TmdbSearchMovie) {
     setOpen(false);
+    setFocused(false);
     setQuery("");
     setResults([]);
+    inputRef.current?.blur();
     onSelect(movie);
   }
 
   return (
     <div className="search-wrap" ref={wrapRef}>
-      <div className={`search-input-box ${compact ? "compact" : "centered"} ${query ? "has-query" : ""}`}>
+      <div
+        ref={inputBoxRef}
+        className={`search-input-box ${compact ? "compact" : "centered"} ${query ? "has-query" : ""}`}
+      >
         <span className="search-icon">
           <Search size={compact ? 16 : 18} />
         </span>
@@ -100,12 +157,34 @@ export function MovieSearchBox({
           </span>
         ) : null}
         <input
+          ref={inputRef}
           id={id}
           type="text"
           value={query}
           onChange={(e) => handleInputChange(e.target.value)}
           onFocus={() => {
+            setFocused(true);
             if (results.length > 0 || error) setOpen(true);
+            if (typeof window !== "undefined" && window.innerWidth <= 640) {
+              if (!compact) {
+                window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+              } else {
+                requestAnimationFrame(() => {
+                  wrapRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start",
+                  });
+                });
+              }
+            }
+          }}
+          onBlur={() => setFocused(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setOpen(false);
+              setFocused(false);
+              inputRef.current?.blur();
+            }
           }}
           placeholder={compact ? placeholder : ""}
           aria-label={placeholder}
@@ -120,6 +199,7 @@ export function MovieSearchBox({
             <button
               type="button"
               className="search-clear-btn"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 setQuery("");
                 setResults([]);
@@ -134,7 +214,11 @@ export function MovieSearchBox({
       </div>
 
       {open && query.trim().length >= 2 ? (
-        <div className="search-dropdown" role="listbox">
+        <div
+          className="search-dropdown"
+          role="listbox"
+          style={dropdownMaxHeight ? { maxHeight: `${dropdownMaxHeight}px` } : undefined}
+        >
           {error ? (
             <div className="search-empty">{error}</div>
           ) : results.length === 0 && !loading ? (
@@ -145,6 +229,7 @@ export function MovieSearchBox({
                 key={mediaKey(movie)}
                 type="button"
                 className="search-option"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleChoose(movie)}
                 role="option"
                 aria-selected="false"

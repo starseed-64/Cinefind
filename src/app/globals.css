@@ -136,6 +136,7 @@ img {
 /* Layout Shell */
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -668,6 +669,8 @@ img {
   box-shadow: var(--shadow-float);
   max-height: 400px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 6px;
 }
 
@@ -2841,5 +2844,44 @@ img {
   .interview-footer-actions .btn {
     width: 100%;
     justify-content: center;
+  }
+  .search-wrap {
+    scroll-margin-top: 112px;
+  }
+  .search-input,
+  .search-input.compact {
+    font-size: 16px;
+  }
+  .search-option {
+    padding: 7px 9px;
+    gap: 10px;
+  }
+  .search-option-poster,
+  .search-option-fallback {
+    width: 34px;
+    height: 51px;
+  }
+  .app-shell--launcher.launcher-search-active .topbar {
+    background: rgba(11, 11, 13, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .app-shell--launcher.launcher-search-active .nav-tabs {
+    display: none;
+  }
+  .app-shell--launcher.launcher-search-active .main-container--launcher {
+    justify-content: flex-start;
+    padding-top: 10px;
+    padding-bottom: 16px;
+  }
+  .app-shell--launcher.launcher-search-active .curate-hero:not(.compact) {
+    gap: 0;
+  }
+  .app-shell--launcher.launcher-search-active .hero-title,
+  .app-shell--launcher.launcher-search-active .hero-subtitle {
+    display: none;
+  }
+  .app-shell--launcher.launcher-search-active .curate-hero:not(.compact) .search-wrap {
+    margin-top: 0;
   }
 }

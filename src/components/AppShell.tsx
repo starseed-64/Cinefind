@@ -104,6 +104,7 @@ export function AppShell({
     initialAiStatus
   );
   const [showAiVault, setShowAiVault] = useState(false);
+  const [launcherSearchActive, setLauncherSearchActive] = useState(false);
 
   // Seed & curation parameters
   const [selectedSeed, setSelectedSeed] = useState<TmdbSearchMovie | null>(null);
@@ -1101,9 +1102,14 @@ export function AppShell({
       : "movie";
 
   const isLauncherView = activeTab === "curate" && !selectedSeed;
+  const isMobileLauncherSearch = isLauncherView && launcherSearchActive;
 
   return (
-    <div className={`app-shell ${isLauncherView ? "app-shell--launcher" : ""}`}>
+    <div
+      className={`app-shell ${isLauncherView ? "app-shell--launcher" : ""} ${
+        isMobileLauncherSearch ? "launcher-search-active" : ""
+      }`}
+    >
       {isLauncherView ? <LauncherFilmstripBg /> : null}
       <header className="topbar">
         <div className="topbar-inner">
@@ -1300,6 +1306,7 @@ export function AppShell({
                     : "Start with a movie or documentary"
                 }
                 compact={Boolean(selectedSeed)}
+                onActiveChange={setLauncherSearchActive}
                 onSelect={selectSeedMovie}
               />
             </div>
