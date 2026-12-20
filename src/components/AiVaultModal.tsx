@@ -191,7 +191,7 @@ export function AiVaultModal({
   async function handleDeleteConnection(conn?: AiConnectionSummary) {
     const promptMsg = conn
       ? `Remove "${conn.label}" (${conn.model}) from your AI Vault?`
-      : "Remove ALL stored AI API keys from Cinephind?";
+      : "Remove ALL stored AI API keys from Cinefind?";
     if (!window.confirm(promptMsg)) return;
 
     setBusy(true);

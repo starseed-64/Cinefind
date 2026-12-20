@@ -67,11 +67,11 @@ export function LoginForm({
     <main className="login-page">
       <div className="login-card">
         <img
-          src="/cinephind-logo.png"
-          alt="Cinephind"
+          src="/cinefind-logo.png"
+          alt="Cinefind"
           className="login-logo"
         />
-        <h1 className="login-title">Cinephind</h1>
+        <h1 className="login-title">Cinefind</h1>
         <p className="login-subtitle">
           Your Private Lists &amp; Encrypted AI Keys
         </p>

@@ -199,7 +199,7 @@ export async function ensureUserSettings(
 
   let shouldBeOwner = false;
   let addonToken = crypto.randomBytes(16).toString("hex");
-  let addonName = "Cinephind Lists";
+  let addonName = "Cinefind Lists";
   let useRpdbPosters = false;
   let manifestVersion = 1;
 
@@ -222,7 +222,7 @@ export async function ensureUserSettings(
       if (legacy) {
         const legacyRow = legacy as RawLegacySettingsRow;
         addonToken = legacyRow.addon_token;
-        addonName = legacyRow.addon_name || "Cinephind Lists";
+        addonName = legacyRow.addon_name || "Cinefind Lists";
         useRpdbPosters = Boolean(legacyRow.use_rpdb_posters);
         manifestVersion = legacyRow.manifest_version || 1;
       }
@@ -408,7 +408,7 @@ export async function resolveAddonContextByToken(
     return {
       userId: row.user_id,
       addonToken: row.addon_token,
-      addonName: row.addon_name || "Cinephind Lists",
+      addonName: row.addon_name || "Cinefind Lists",
       useRpdbPosters: Boolean(row.use_rpdb_posters),
       manifestVersion: row.manifest_version || 1,
       rpdbApiKey,
@@ -434,7 +434,7 @@ export async function resolveAddonContextByToken(
       return {
         userId: null,
         addonToken: legacyRow.addon_token,
-        addonName: legacyRow.addon_name || "Cinephind Lists",
+        addonName: legacyRow.addon_name || "Cinefind Lists",
         useRpdbPosters: Boolean(legacyRow.use_rpdb_posters),
         manifestVersion: legacyRow.manifest_version || 1,
         rpdbApiKey: process.env.RPDB_API_KEY?.trim() || null,

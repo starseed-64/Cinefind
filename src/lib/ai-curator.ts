@@ -281,7 +281,7 @@ The user clicked "Ask Follow-Up Questions" to narrow their taste even further. A
       model,
       schema: InterviewSchema,
       system: [
-        "You are Cinephind, an attentive cinema curator guiding a movie lover to their ideal watchlist.",
+        "You are Cinefind, an attentive cinema curator guiding a movie lover to their ideal watchlist.",
         "Always tailor every question and option specifically to the reference movie and the user's prior answers.",
         "Avoid generic filler; make options vivid and meaningfully different.",
       ].join(" "),
@@ -565,8 +565,8 @@ export async function curateSimilarMovies(
     source = "tmdb-fallback";
     usedModel = null;
     warning = opts.userId
-      ? "Using Cinephind Smart Engine (TMDB signals + critic scores). Connect your own AI key in the top bar to unlock Guided AI Discovery & deeper curation."
-      : "Using Cinephind Smart Engine (free, no key needed). Sign in and connect your own AI key to save lists, sync to Nuvio, and unlock Guided AI Discovery.";
+      ? "Using Cinefind Smart Engine (TMDB signals + critic scores). Connect your own AI key in the top bar to unlock Guided AI Discovery & deeper curation."
+      : "Using Cinefind Smart Engine (free, no key needed). Sign in and connect your own AI key to save lists, sync to Nuvio, and unlock Guided AI Discovery.";
 
     const smartCandidates = await getSmartFallbackCandidates(
       seedDetails,

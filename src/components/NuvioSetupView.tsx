@@ -54,7 +54,7 @@ export function NuvioSetupView({
     {}
   );
 
-  const addonName = addonNameDraft ?? settings?.addonName ?? "Cinephind Lists";
+  const addonName = addonNameDraft ?? settings?.addonName ?? "Cinefind Lists";
   const useRpdb = useRpdbDraft ?? settings?.useRpdbPosters ?? false;
 
   const manifestUrl =
@@ -84,7 +84,7 @@ export function NuvioSetupView({
     setSaveSuccess(null);
     try {
       const payload: Record<string, unknown> = {
-        addonName: addonName.trim() || "Cinephind Lists",
+        addonName: addonName.trim() || "Cinefind Lists",
         useRpdbPosters: useRpdb,
       };
       if (extraPatch && "mdblistApiKey" in extraPatch) {
@@ -163,7 +163,7 @@ export function NuvioSetupView({
         <div>
           <h1 className="page-title">Nuvio Setup</h1>
           <p className="page-desc">
-            Install your private Cinephind Addon on your device of choice (ex.
+            Install your private Cinefind Addon on your device of choice (ex.
             Apple TV, Amazon FireTV, Android TV Box, Nvidia Shield, Smart-TV
             and many more). Every movie list you approve becomes a playable
             catalog row inside your Nuvio or Stremio Player.
@@ -180,8 +180,8 @@ export function NuvioSetupView({
         <div className="panel">
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <img
-              src="/cinephind-logo.png"
-              alt="Cinephind logo"
+              src="/cinefind-logo.png"
+              alt="Cinefind logo"
               className="setup-logo-badge"
             />
             <div>
@@ -230,7 +230,7 @@ export function NuvioSetupView({
               className="text-input"
               value={addonName}
               onChange={(e) => setAddonNameDraft(e.target.value)}
-              placeholder="Cinephind Lists"
+              placeholder="Cinefind Lists"
             />
           </div>
 
@@ -348,7 +348,7 @@ export function NuvioSetupView({
               <span className="step-num">2</span>
               <span>
                 Navigate to <strong>Settings → Addons → Add Addon</strong>, paste
-                your Cinephind manifest URL, and confirm installation.
+                your Cinefind manifest URL, and confirm installation.
               </span>
             </li>
             <li className="step-item">
@@ -379,7 +379,7 @@ export function NuvioSetupView({
 
           <div className="notice-banner notice-info" style={{ marginBottom: 0 }}>
             <span style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-              Every movie served by Cinephind is verified with a real IMDb ID
+              Every movie served by Cinefind is verified with a real IMDb ID
               (<code style={{ fontFamily: "var(--font-mono)" }}>tt…</code>), so
               your existing Nuvio scrapers and metadata addons play every title
               seamlessly.

@@ -1119,12 +1119,12 @@ export function AppShell({
             onClick={() => setActiveTab("curate")}
           >
             <img
-              src="/cinephind-mark.png"
-              alt="Cinephind logo"
+              src="/cinefind-mark.png"
+              alt="Cinefind logo"
               className="brand-logo-img"
             />
             <div className="brand-text">
-              <span className="brand-name">Cinephind</span>
+              <span className="brand-name">Cinefind</span>
             </div>
           </button>
 

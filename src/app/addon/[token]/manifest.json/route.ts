@@ -57,12 +57,12 @@ export async function GET(
     const origin = host ? `${proto}://${host}` : req.nextUrl.origin;
 
     const manifest: StremioManifest = {
-      id: `com.cinephind.${addon.addonToken.slice(0, 10)}`,
+      id: `com.cinefind.${addon.addonToken.slice(0, 10)}`,
       version: `1.3.${addon.manifestVersion}`,
-      name: addon.addonName || "Cinephind Lists",
+      name: addon.addonName || "Cinefind Lists",
       description:
-        "AI-curated movies, documentaries & docuseries from Cinephind, synced live to Nuvio Player.",
-      logo: `${origin}/cinephind-logo.png`,
+        "AI-curated movies, documentaries & docuseries from Cinefind, synced live to Nuvio Player.",
+      logo: `${origin}/cinefind-logo.png`,
       resources: ["catalog"],
       types: ["movie", "series"],
       idPrefixes: ["tt"],
