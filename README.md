@@ -7,7 +7,7 @@
 <br />
 <br />
 
-### Start with one - leave with a list.
+### Bring one - leave with a list.
 
 AI-curated lists for **Movies & Documentaries** with **IMDb, Rotten Tomatoes, and Metacritic** scores — synced straight to **Nuvio** or **Stremio Player**, with optional **MDBList** export.
 

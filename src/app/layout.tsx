@@ -25,7 +25,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Cinefind — Start with one - leave with a list.",
+  title: "Cinefind — Bring one - leave with a list.",
   description:
     "AI-curated lists for Movies & Documentaries with IMDb, Rotten Tomatoes, and Metacritic scores.",
   icons: {

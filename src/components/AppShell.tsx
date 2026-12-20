@@ -1288,7 +1288,7 @@ export function AppShell({
               {!selectedSeed ? (
                 <>
                   <h1 className="hero-title">
-                    Start with one -{" "}
+                    Bring one -{" "}
                     <br className="mobile-only-br" />
                     leave with a list.
                   </h1>
