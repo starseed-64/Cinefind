@@ -9,7 +9,7 @@
 
 ### Start with one - leave with a list.
 
-AI-powered curated lists for **Movies & Documentaries** with **IMDb, Rotten Tomatoes, and Metacritic** scores — synced straight to **Nuvio** or **Stremio Player**, with optional **MDBList** export.
+AI-curated lists for **Movies & Documentaries** with **IMDb, Rotten Tomatoes, and Metacritic** scores — synced straight to **Nuvio** or **Stremio Player**, with optional **MDBList** export.
 
 <br />
 
